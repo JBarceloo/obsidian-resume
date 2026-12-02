@@ -1,0 +1,155 @@
+# Video Knowledge MCP
+
+Objective: local MCP server (`video-knowledge`) that turns YouTube/X URLs pasted in Claude Code or Antigravity into Spanish articles in Obsidian, linked into a knowledge graph. Reference: `SPEC.md`.
+Branch: `feat/video-knowledge-mcp` · Delivery: `ask-on-risk` · Test runner: `uv run pytest` (pytest + pytest-asyncio), lint `uv run ruff check`.
+
+## Specs
+
+- **S1 — Implement the whole spec.** "Quiero que implementes íntegramente el sistema descrito en el documento `obsidian-video-knowledge-system-agent-spec.md`." (the attached file is `SPEC.md`). Phases in spec order (§19). "No te limites a generar archivos de ejemplo o pseudocódigo. Quiero una implementación real."
+- **S2 — End-to-end user flow.** "1. Pego una URL directamente en el chat del agente. 2. El agente llama a la herramienta MCP correspondiente. 3. El sistema obtiene y procesa el contenido. 4. Se genera un artículo completo en castellano. 5. Se buscan documentos relacionados. 6. Se crean las relaciones y enlaces necesarios. 7. Se guarda todo en Obsidian. 8. El agente me devuelve únicamente el resultado y la ruta de los documentos creados." "No quiero extensiones de navegador, carpetas Inbox ni procesos manuales para capturar vídeos."
+- **S3 — Provider independence.** "Implementa una interfaz común para los proveedores de transcripción y procesamiento. Investiga qué capacidades reales ofrece cada API." "No confundas Claude Code o Antigravity con un proveedor de transcripción" "No simules capacidades que un proveedor no tenga. Cuando una integración no esté disponible, utiliza un adaptador alternativo."
+- **S4 — Knowledge graph (priority).** "Encontrar documentos relacionados semánticamente." "Identificar conceptos ya existentes." "Detectar conceptos nuevos que merezcan una nota propia." "Crear enlaces `[[wikilinks]]` entre documentos." "Identificar relaciones como `extends`, `supports`, `contradicts`, `explains` y `related_to`." "Detectar posibles duplicados." "Actualizar las relaciones existentes sin destruir información." "Mantener la procedencia de las afirmaciones y referencias a sus fuentes." "No quiero enlaces arbitrarios por compartir palabras clave. Las relaciones deben tener una justificación semántica."
+- **S5 — Safe edits.** "No sobrescribas notas existentes sin comprobar su contenido. No modifiques documentos relacionados automáticamente cuando no tengas suficiente confianza en la relación: registra la propuesta para revisión."
+- **S6 — Voxtype.** "Voxtype debe seguir siendo independiente y utilizarse exclusivamente para dictado de voz al agente."
+- **S7 — Engineering qualities.** "Arquitectura modular." "Código limpio y tipado." "Interfaces bien definidas." "Configuración mediante variables de entorno y archivos de configuración." "Gestión correcta de errores y reintentos." "Logs útiles sin información sensible." "Seguridad en el acceso a la bóveda y en la descarga de URLs." "Pruebas automatizadas." "Documentación de instalación para Arch Linux / Omarchy." "No introduzcas dependencias innecesarias ni construyas funcionalidades que no aporten valor al objetivo."
+- **S8 — Client integration.** "Configura la integración MCP para que pueda utilizarse desde Claude Code y Antigravity."
+- **S9 — Verification per phase.** "Ejecuta las pruebas correspondientes." "Comprueba que las herramientas MCP funcionan." "Verifica que los archivos generados cumplen la estructura definida." "Comprueba que los enlaces internos son válidos." "Documenta cualquier limitación o funcionalidad que no hayas podido verificar." "No afirmes que una integración funciona si no la has probado."
+
+## Tasks
+
+| ID | Specs | Scope | Route | Status | Commit |
+|---|---|---|---|---|---|
+| T1 | S1,S7,S8 | Phase 1: scaffold, settings, errors, URL security, yt-dlp metadata, MCP server (`inspect_video`, `get_video_metadata`) | inline | in progress (code + tests written, tests not yet run, uncommitted) | |
+| T2 | S1,S3,S7 | Phase 2: captions parsing, provider interface, Gemini, Whisper.cpp, media, SQLite jobs, transcript paging, temp cleanup | inline | pending | |
+| T3 | S1,S2,S5 | Phase 3: vault adapter (safe paths, atomic writes, locks), frontmatter, article/transcript rendering, idempotency, guidelines | inline | pending | |
+| T4 | S4,S5 | Phase 4: vault index/search, duplicates, relations, proposals/apply, concept notes, related documents | inline | pending | |
+| T5 | S2,S6,S8,S9 | Phase 5: client config (Claude Code, Antigravity), agent skill, Base dashboard, doctor, README, Whisper Vulkan check, live checks | inline | pending | |
+
+Route evidence: no Writer trigger reason (units share models and are written sequentially by the parent); one independent verifier at the feature end for Risk item 2 (vault path guards, URL/SSRF guards, secrets).
+
+## Log
+
+- **L1 (2026-12-02, original request, verbatim):**
+
+> Actúa como un Senior Software Architect y Full-Stack Engineer especializado en MCP, agentes de IA, Python y Obsidian. [SPEC.md](SPEC.md)
+>
+> Quiero que implementes íntegramente el sistema descrito en el documento `obsidian-video-knowledge-system-agent-spec.md`.
+>
+> El documento es la especificación funcional y técnica de referencia. Léelo completo antes de empezar.
+>
+> ## Objetivo
+>
+> Construir un sistema local que permita enviar directamente desde el chat de Claude Code o Antigravity una URL de YouTube o X y convertir su contenido en un artículo Markdown bien desarrollado, almacenarlo en mi bóveda de Obsidian y conectarlo automáticamente con documentos relacionados.
+>
+> ## Instrucciones de implementación
+>
+> 1. Inspecciona primero el entorno de desarrollo, las herramientas instaladas y los directorios disponibles.
+> 2. Analiza la especificación y detecta posibles incompatibilidades o decisiones técnicas que necesiten adaptación.
+> 3. Diseña una arquitectura modular, mantenible y desacoplada de cualquier proveedor de IA.
+> 4. Implementa el servidor MCP y todas las herramientas necesarias.
+> 5. Implementa los adaptadores de extracción de vídeos, transcripción y procesamiento mediante IA.
+> 6. Implementa la integración con Obsidian y el sistema de relaciones entre documentos.
+> 7. Configura la integración MCP para que pueda utilizarse desde Claude Code y Antigravity.
+> 8. Implementa pruebas y verifica las funcionalidades principales.
+>
+> ## Requisitos especialmente importantes
+>
+> **Independencia de proveedores**
+>
+> No quiero que el sistema dependa exclusivamente de Gemini, Claude o cualquier otro proveedor.
+>
+> Implementa una interfaz común para los proveedores de transcripción y procesamiento. Investiga qué capacidades reales ofrece cada API.
+>
+> No confundas Claude Code o Antigravity con un proveedor de transcripción: son entornos de agentes que pueden utilizar herramientas y servicios externos.
+>
+> No simules capacidades que un proveedor no tenga. Cuando una integración no esté disponible, utiliza un adaptador alternativo.
+>
+> **Knowledge Graph**
+>
+> Este componente es prioritario.
+>
+> Cada artículo nuevo debe analizarse frente al conocimiento existente en Obsidian.
+>
+> El sistema debe:
+> - Encontrar documentos relacionados semánticamente.
+> - Identificar conceptos ya existentes.
+> - Detectar conceptos nuevos que merezcan una nota propia.
+> - Crear enlaces `[[wikilinks]]` entre documentos.
+> - Identificar relaciones como `extends`, `supports`, `contradicts`, `explains` y `related_to`.
+> - Detectar posibles duplicados.
+> - Actualizar las relaciones existentes sin destruir información.
+> - Mantener la procedencia de las afirmaciones y referencias a sus fuentes.
+>
+> No quiero enlaces arbitrarios por compartir palabras clave. Las relaciones deben tener una justificación semántica.
+>
+> **Experiencia de usuario**
+>
+> El flujo final debe ser:
+>
+> 1. Pego una URL directamente en el chat del agente.
+> 2. El agente llama a la herramienta MCP correspondiente.
+> 3. El sistema obtiene y procesa el contenido.
+> 4. Se genera un artículo completo en castellano.
+> 5. Se buscan documentos relacionados.
+> 6. Se crean las relaciones y enlaces necesarios.
+> 7. Se guarda todo en Obsidian.
+> 8. El agente me devuelve únicamente el resultado y la ruta de los documentos creados.
+>
+> No quiero extensiones de navegador, carpetas Inbox ni procesos manuales para capturar vídeos.
+>
+> Voxtype debe seguir siendo independiente y utilizarse exclusivamente para dictado de voz al agente.
+>
+> ## Forma de trabajar
+>
+> Implementa el proyecto por fases, siguiendo el orden de la especificación.
+>
+> No te limites a generar archivos de ejemplo o pseudocódigo. Quiero una implementación real.
+>
+> Prioriza:
+> - Arquitectura modular.
+> - Código limpio y tipado.
+> - Interfaces bien definidas.
+> - Configuración mediante variables de entorno y archivos de configuración.
+> - Gestión correcta de errores y reintentos.
+> - Logs útiles sin información sensible.
+> - Seguridad en el acceso a la bóveda y en la descarga de URLs.
+> - Pruebas automatizadas.
+> - Documentación de instalación para Arch Linux / Omarchy.
+>
+> No introduzcas dependencias innecesarias ni construyas funcionalidades que no aporten valor al objetivo.
+>
+> No sobrescribas notas existentes sin comprobar su contenido. No modifiques documentos relacionados automáticamente cuando no tengas suficiente confianza en la relación: registra la propuesta para revisión.
+>
+> ## Verificación
+>
+> Al terminar cada fase:
+> - Ejecuta las pruebas correspondientes.
+> - Comprueba que las herramientas MCP funcionan.
+> - Verifica que los archivos generados cumplen la estructura definida.
+> - Comprueba que los enlaces internos son válidos.
+> - Documenta cualquier limitación o funcionalidad que no hayas podido verificar.
+>
+> No afirmes que una integración funciona si no la has probado.
+>
+> ## Resultado final
+>
+> Quiero un proyecto completamente implementado que incluya:
+>
+> - Servidor MCP.
+> - Adaptadores de proveedores.
+> - Sistema de extracción y transcripción.
+> - Generación de artículos.
+> - Integración con Obsidian.
+> - Knowledge Graph.
+> - Configuración para Claude Code y Antigravity.
+> - Instalación y configuración para Arch Linux / Omarchy.
+> - Pruebas automatizadas.
+> - Documentación técnica.
+>
+> Empieza inspeccionando el entorno y después implementa las fases hasta conseguir un sistema funcional. No te detengas después de presentar el plan inicial.
+
+- **L2 (environment):** Omarchy, Python 3.14.10, uv 0.13.12, yt-dlp 2026.11.23 (solves YouTube JS challenges with node), ffmpeg n9.1, Claude Code 2.1.334, Antigravity CLI `agy` 1.2.10 (`agy mcp add`), Obsidian 1.15.1, vault `~/Documentos/Obsidian Vault` (1 note), Voxtype 1.3.2 (left untouched), RX 6750 XT (RADV). No `whisper-cli`, no `GEMINI_API_KEY`. RDD globally off.
+- **L3 (research, adaptation decisions):** MCP Python SDK is 2.3.0 (`from mcp.server.mcpserver import MCPServer`; FastMCP import path removed). Gemini docs: `gemini-3.5-transcribe` exists but is invoked through the Interactions API (`transcription_config`); general multimodal models transcribe through `generate_content` with Files API (2 GB/file, 48 h retention, delete supported), inline limit 20 MB, YouTube URL input is preview and public-only. Decision: Gemini adapter uses the documented `generate_content` + Files API path with a configurable model; the Interactions transcribe endpoint is not implemented because its output contract cannot be verified without a key. `save_video_article` takes `job_id` and writes the stored transcript verbatim (agent never re-sends the transcript). Typed relations persisted as Obsidian list properties (`extends: ["[[X]]"]`) so Markdown stays the source of truth. Whisper.cpp built from source in `~/src/whisper.cpp` with locally installed Vulkan/SPIRV headers (no sudo).
+- **L4 (2026-12-02, user, verbatim):** "Stop the iteration to continue later"
+- **L5 (progress at stop):** Written, uncommitted on `feat/video-knowledge-mcp`: `pyproject.toml` (deps mcp 2.3.0, pydantic, pyyaml, google-genai; dev pytest/pytest-asyncio/ruff), `src/video_knowledge_mcp/{__init__,__main__,cli,server,container,settings,errors,models,logging_setup,procs}.py`, `video/{url_parser,metadata,extractor}.py`, `tools/{common,video_tools}.py`; tests `tests/{conftest,fakes}.py`, `tests/unit/test_{url_parser,metadata,extractor,settings}.py`, `tests/integration/test_server_phase1.py`, fixtures `tests/fixtures/ytdlp_{youtube,x}.json`. Live check passed: metadata + caption selection for two YouTube URLs through `YtDlpExtractor` with `--use-extractors youtube`. Not done yet: `uv run pytest` / `ruff` never run; `doctor.py` (imported lazily by `cli.py`) not written; `container.find_existing_article` returns None until T3. whisper.cpp built with Vulkan at `~/src/whisper.cpp/build/bin/whisper-cli`, model `~/src/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin` (GPU use not yet verified). No client config touched yet.
+- **Next step:** run `uv run pytest` and `uv run ruff check`, fix failures, write `doctor.py`, commit T1 (`feat: add MCP server with video inspection tools`), then T2.

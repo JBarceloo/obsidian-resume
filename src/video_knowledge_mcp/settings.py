@@ -1,0 +1,293 @@
+"""Configuration loading.
+
+Sources, in increasing priority:
+
+1. Built-in defaults (this module).
+2. TOML file: ``$VIDEO_KNOWLEDGE_CONFIG`` or ``~/.config/video-knowledge-mcp/config.toml``.
+3. Environment overrides: ``VIDEO_KNOWLEDGE_VAULT_PATH``, ``VIDEO_KNOWLEDGE_LOG_LEVEL``.
+
+Secrets never live in the TOML file. Provider keys are read from the process
+environment or from a dotenv file (``$VIDEO_KNOWLEDGE_ENV_FILE`` or
+``~/.config/video-knowledge-mcp/.env``) that is parsed into a private mapping
+and never exported to child processes.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
+
+from .errors import ErrorCode, Stage, VideoKnowledgeError
+
+APP_DIR_NAME = "video-knowledge-mcp"
+
+TranscriptionStrategy = Literal["auto", "captions", "provider", "local"]
+ProviderName = Literal["gemini", "whisper_cpp"]
+CookieBrowser = Literal["none", "firefox", "chromium", "chrome", "brave"]
+
+
+def _xdg(var: str, fallback: str) -> Path:
+    value = os.environ.get(var)
+    return Path(value) if value else Path.home() / fallback
+
+
+def default_config_dir() -> Path:
+    return _xdg("XDG_CONFIG_HOME", ".config") / APP_DIR_NAME
+
+
+def default_data_dir() -> Path:
+    return _xdg("XDG_DATA_HOME", ".local/share") / APP_DIR_NAME
+
+
+def default_cache_dir() -> Path:
+    return _xdg("XDG_CACHE_HOME", ".cache") / APP_DIR_NAME
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class AppSettings(_Section):
+    name: str = "video-knowledge"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    max_job_concurrency: int = Field(default=1, ge=1, le=4)
+    max_video_duration_minutes: int = Field(default=240, ge=1)
+    max_download_size_mb: int = Field(default=1500, ge=1)
+    job_timeout_seconds: int = Field(default=1800, ge=30)
+    metadata_timeout_seconds: int = Field(default=90, ge=5)
+    max_wait_seconds: int = Field(default=25, ge=0, le=55)
+
+
+class VaultSettings(_Section):
+    path: Path | None = None
+    articles_dir: str = "01 - Sources/Video Articles"
+    transcripts_dir: str = "01 - Sources/Transcripts"
+    knowledge_dir: str = "02 - Knowledge"
+    default_concept_folder: str = "General"
+    dashboards_dir: str = "05 - Dashboards"
+    create_concept_notes: bool = True
+    # Folders the knowledge graph never reads or writes (relative to the vault).
+    excluded_folders: list[str] = Field(default_factory=lambda: [".obsidian", ".trash", ".git"])
+
+    @field_validator("path", mode="before")
+    @classmethod
+    def _expand(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip():
+            return Path(os.path.expandvars(value)).expanduser()
+        if isinstance(value, str):
+            return None
+        return value
+
+
+class ExtractorSettings(_Section):
+    binary: str = "yt-dlp"
+    allowed_domains: list[str] = Field(
+        default_factory=lambda: ["youtube.com", "youtu.be", "x.com", "twitter.com"]
+    )
+    cookies_from_browser: CookieBrowser = "none"
+    prefer_subtitles: bool = True
+    subtitle_languages: list[str] = Field(default_factory=lambda: ["es", "en", "und"])
+    # yt-dlp needs a JavaScript runtime for YouTube. Entries use yt-dlp syntax
+    # RUNTIME[:PATH], e.g. "node" or "deno:/usr/bin/deno".
+    js_runtimes: list[str] = Field(default_factory=lambda: ["node"])
+    socket_timeout_seconds: int = Field(default=30, ge=5)
+
+
+class MediaSettings(_Section):
+    ffmpeg_binary: str = "ffmpeg"
+    ffprobe_binary: str = "ffprobe"
+
+
+class TranscriptionSettings(_Section):
+    strategy: TranscriptionStrategy = "auto"
+    provider: ProviderName = "gemini"
+    prefer_captions: bool = True
+    fallback_to_local: bool = True
+    save_timestamps: bool = True
+    save_speakers: bool = True
+    # Auto-translated captions are a derived representation, never the original.
+    allow_translated_captions: bool = False
+
+
+class GeminiSettings(_Section):
+    enabled: bool = True
+    model: str = "gemini-4-hydrogen"
+    api_key_env: str = "GEMINI_API_KEY"
+    # Public YouTube videos can be passed by URL (preview feature) instead of
+    # uploading audio. Falls back to audio upload on failure.
+    youtube_url_input: bool = True
+    chunk_seconds: int = Field(default=900, ge=60)
+    request_timeout_seconds: int = Field(default=600, ge=30)
+    max_retries: int = Field(default=3, ge=0, le=6)
+    upload_poll_timeout_seconds: int = Field(default=300, ge=10)
+
+
+class WhisperCppSettings(_Section):
+    enabled: bool = False
+    binary: str = "whisper-cli"
+    model: Path | None = None
+    backend: Literal["auto", "vulkan", "cpu"] = "auto"
+    language: str = "auto"
+    threads: int = Field(default=0, ge=0, description="0 means auto (cpu count, max 8)")
+    timeout_seconds: int = Field(default=3600, ge=60)
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _expand(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip():
+            return Path(os.path.expandvars(value)).expanduser()
+        if isinstance(value, str):
+            return None
+        return value
+
+
+class ProvidersSettings(_Section):
+    gemini: GeminiSettings = Field(default_factory=GeminiSettings)
+    whisper_cpp: WhisperCppSettings = Field(default_factory=WhisperCppSettings)
+
+
+class KnowledgeSettings(_Section):
+    max_related_candidates: int = Field(default=12, ge=1, le=50)
+    create_concept_note_threshold: float = Field(default=0.82, ge=0, le=1)
+    link_threshold: float = Field(default=0.72, ge=0, le=1)
+    # When true, every edit of an existing note becomes a proposal.
+    require_approval_for_existing_note_edits: bool = False
+    # Minimum agent confidence to append a backlink to an existing note without
+    # review. Relations below it (and every `contradicts`) become proposals.
+    backlink_min_confidence: float = Field(default=0.8, ge=0, le=1)
+    duplicate_similarity_threshold: float = Field(default=0.86, ge=0.5, le=1)
+    use_semantic_index: bool = False
+    managed_section_heading: str = "Vídeos y documentos relacionados"
+
+
+class StorageSettings(_Section):
+    state_db: Path = Field(default_factory=lambda: default_data_dir() / "state.db")
+    temp_dir: Path = Field(default_factory=lambda: default_cache_dir())
+    keep_audio_days: int = Field(default=0, ge=0)
+    keep_failed_jobs_days: int = Field(default=7, ge=0)
+
+    @field_validator("state_db", "temp_dir", mode="before")
+    @classmethod
+    def _expand(cls, value: object) -> object:
+        if isinstance(value, str):
+            return Path(os.path.expandvars(value)).expanduser()
+        return value
+
+
+class Settings(_Section):
+    app: AppSettings = Field(default_factory=AppSettings)
+    vault: VaultSettings = Field(default_factory=VaultSettings)
+    extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
+    media: MediaSettings = Field(default_factory=MediaSettings)
+    transcription: TranscriptionSettings = Field(default_factory=TranscriptionSettings)
+    providers: ProvidersSettings = Field(default_factory=ProvidersSettings)
+    knowledge: KnowledgeSettings = Field(default_factory=KnowledgeSettings)
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+
+    # Not part of the TOML schema: secret values loaded from env/dotenv.
+    _secrets: dict[str, str] = PrivateAttr(default_factory=dict)
+    _config_path: Path | None = PrivateAttr(default=None)
+
+    def secret(self, name: str) -> str | None:
+        """Return a secret by env var name; process env wins over dotenv."""
+        value = os.environ.get(name) or self._secrets.get(name)
+        return value.strip() if value and value.strip() else None
+
+    @property
+    def config_path(self) -> Path | None:
+        return self._config_path
+
+    def require_vault(self) -> Path:
+        path = self.vault.path
+        if path is None:
+            raise VideoKnowledgeError(
+                ErrorCode.VAULT_NOT_CONFIGURED,
+                "No Obsidian vault is configured.",
+                recovery=(
+                    "Set [vault].path in config.toml or the VIDEO_KNOWLEDGE_VAULT_PATH "
+                    "environment variable, then restart the MCP server."
+                ),
+                stage=Stage.CONFIGURATION,
+            )
+        if not path.is_dir():
+            raise VideoKnowledgeError(
+                ErrorCode.VAULT_NOT_CONFIGURED,
+                "The configured vault path does not exist or is not a directory.",
+                recovery="Fix [vault].path in config.toml.",
+                stage=Stage.CONFIGURATION,
+            )
+        return path
+
+
+def parse_dotenv(text: str) -> dict[str, str]:
+    """Minimal dotenv parser: KEY=VALUE lines, comments, optional quotes/export."""
+    values: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if not key.replace("_", "").isalnum():
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        values[key] = value
+    return values
+
+
+def resolve_config_path(explicit: str | os.PathLike[str] | None = None) -> Path:
+    if explicit:
+        return Path(explicit).expanduser()
+    env = os.environ.get("VIDEO_KNOWLEDGE_CONFIG")
+    if env:
+        return Path(env).expanduser()
+    return default_config_dir() / "config.toml"
+
+
+def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings:
+    path = resolve_config_path(config_path)
+    data: dict[str, object] = {}
+    if path.is_file():
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.VALIDATION_ERROR,
+                f"Invalid configuration file {path}: {exc}",
+                recovery="Fix the TOML syntax (see config.example.toml).",
+                stage=Stage.CONFIGURATION,
+            ) from exc
+    try:
+        settings = Settings.model_validate(data)
+    except ValueError as exc:
+        raise VideoKnowledgeError(
+            ErrorCode.VALIDATION_ERROR,
+            f"Invalid configuration in {path}: {exc}",
+            recovery="Compare your config.toml with config.example.toml.",
+            stage=Stage.CONFIGURATION,
+        ) from exc
+
+    vault_override = os.environ.get("VIDEO_KNOWLEDGE_VAULT_PATH")
+    if vault_override:
+        settings.vault.path = Path(vault_override).expanduser()
+    level_override = os.environ.get("VIDEO_KNOWLEDGE_LOG_LEVEL")
+    if level_override and level_override.upper() in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+        settings.app.log_level = level_override.upper()  # type: ignore[assignment]
+
+    env_file = Path(
+        os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or (default_config_dir() / ".env")
+    ).expanduser()
+    if env_file.is_file():
+        settings._secrets = parse_dotenv(env_file.read_text(encoding="utf-8"))
+    settings._config_path = path if path.is_file() else None
+    return settings

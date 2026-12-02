@@ -1,0 +1,16 @@
+{
+ "id": "1888888888888888888",
+ "title": "Example Dev - Demo of agent memory",
+ "uploader": "Example Dev",
+ "uploader_id": "exampledev",
+ "duration": 95.4,
+ "upload_date": "20261120",
+ "description": "Short demo",
+ "webpage_url": "https://twitter.com/exampledev/status/1888888888888888888",
+ "extractor_key": "Twitter",
+ "extractor": "twitter",
+ "availability": null,
+ "live_status": null,
+ "subtitles": {},
+ "automatic_captions": {}
+}

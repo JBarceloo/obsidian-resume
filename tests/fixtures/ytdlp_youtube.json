@@ -1,0 +1,428 @@
+{
+ "id": "dQw4w9WgXcQ",
+ "title": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+ "fulltitle": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+ "channel": "Rick Astley",
+ "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+ "uploader": "Rick Astley",
+ "uploader_url": "https://www.youtube.com/@RickAstleyYT",
+ "duration": 213,
+ "upload_date": "20091025",
+ "availability": "public",
+ "live_status": "not_live",
+ "language": "en",
+ "description": "The official video for “Never Gonna Give You Up” by Rick Astley. \n\nNever: The Autobiography 📚 OUT NOW! \nFollow this link to get your copy and listen to Rick’s ‘Never’ playlist ❤️ #RickAstleyNever\nhttps://linktr.ee/rickastleynever\n\n“Never Gonna Give You Up” was a global smash on its release in July 1",
+ "tags": [
+  "rick astley",
+  "Never Gonna Give You Up",
+  "nggyu",
+  "never gonna give you up lyrics",
+  "rick rolled",
+  "Rick Roll",
+  "rick astley official",
+  "rickrolled",
+  "Fortnite song",
+  "Fortnite event",
+  "Fortnite dance",
+  "fortnite never gonna give you up",
+  "rick roll",
+  "rickrolling",
+  "rick rolling",
+  "never gonna give you up",
+  "80s music",
+  "rick astley new",
+  "animated video",
+  "rickroll",
+  "meme songs",
+  "never gonna give u up lyrics",
+  "Rick Astley 2022",
+  "never gonna let you down",
+  "animated",
+  "rick rolls 2022",
+  "never gonna give you up karaoke"
+ ],
+ "chapters": null,
+ "thumbnail": "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/maxresdefault.webp",
+ "webpage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+ "extractor_key": "Youtube",
+ "extractor": "youtube",
+ "subtitles": {
+  "en": [
+   {
+    "ext": "json3",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "de-DE": [
+   {
+    "ext": "json3",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "German (Germany)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "ja": [
+   {
+    "ext": "json3",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "Japanese",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "pt-BR": [
+   {
+    "ext": "json3",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "Portuguese (Brazil)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "es-419": [
+   {
+    "ext": "json3",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "Spanish (Latin America)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ]
+ },
+ "automatic_captions": {
+  "en": [
+   {
+    "ext": "vtt",
+    "name": null,
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "json3",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "English",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "en-orig": [
+   {
+    "ext": "json3",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "English (Original)",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "es": [
+   {
+    "ext": "json3",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "Spanish",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "fr": [
+   {
+    "ext": "json3",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "French",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ],
+  "de": [
+   {
+    "ext": "json3",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv1",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv2",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srv3",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "ttml",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "srt",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   },
+   {
+    "ext": "vtt",
+    "name": "German",
+    "url": "https://www.youtube.com/api/timedtext?redacted"
+   }
+  ]
+ }
+}
