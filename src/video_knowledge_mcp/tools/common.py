@@ -13,6 +13,7 @@ from ..errors import ErrorCode, Stage, VideoKnowledgeError
 
 logger = logging.getLogger("video_knowledge_mcp.tools")
 
+
 def container(ctx: Context) -> AppContainer:
     return ctx.request_context.lifespan_context  # type: ignore[no-any-return]
 

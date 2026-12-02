@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from functools import cached_property
 
+from .jobs.manager import JobManager
+from .jobs.repository import Repository
 from .settings import Settings
+from .transcription.factory import ProviderRegistry, build_registry
 from .video.extractor import YtDlpExtractor
+from .video.media import MediaProcessor
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
 class AppContainer:
-    settings: Settings
-    extractor: YtDlpExtractor = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.extractor = YtDlpExtractor(self.settings)
+    def __init__(self, settings: Settings, registry: ProviderRegistry | None = None) -> None:
+        self.settings = settings
+        self.extractor = YtDlpExtractor(settings)
+        self.media = MediaProcessor(settings)
+        self.registry = registry or build_registry(settings, self.extractor, self.media)
+        self.repository = Repository(settings.storage.state_db)
+        self.jobs = JobManager(settings, self.repository, self.extractor, self.media, self.registry)
 
     @cached_property
     def allowed_domains(self) -> list[str]:
@@ -30,6 +34,8 @@ class AppContainer:
 
     async def startup(self) -> None:
         self.settings.storage.temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.jobs.startup()
 
     async def shutdown(self) -> None:
-        return None
+        await self.jobs.shutdown()
+        self.repository.close()
