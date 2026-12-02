@@ -58,14 +58,25 @@ def caption_tracks(info: Mapping[str, Any]) -> list[CaptionTrack]:
 
     automatic: Mapping[str, Any] = info.get("automatic_captions") or {}
     orig_keys = [key for key in automatic if key.endswith("-orig")]
-    original_auto = base_language(orig_keys[0].removesuffix("-orig")) if orig_keys else original
+    # The declared spoken language wins. Videos with auto-dubbed audio expose one
+    # "xx-orig" ASR track per audio language, so "-orig" alone is not proof.
+    if original is not None:
+        original_auto: str | None = original
+    elif len(orig_keys) == 1:
+        original_auto = base_language(orig_keys[0].removesuffix("-orig"))
+    else:
+        original_auto = None
     for lang, formats in automatic.items():
         name = _track_name(formats)
         is_orig_key = lang.endswith("-orig")
         same_lang = original_auto is not None and base_language(lang) == original_auto
-        # Without any hint about the spoken language every track is kept as
-        # "unknown"; otherwise tracks in other languages are translations.
-        if original_auto is not None and len(automatic) > 1 and not (is_orig_key or same_lang):
+        # Without any hint about the spoken language every "-orig" track (or every
+        # track, when there is none) is kept as "unknown"; otherwise tracks in
+        # other languages are translations or dubbed-audio ASR.
+        if original_auto is None:
+            if orig_keys and not is_orig_key:
+                continue
+        elif len(automatic) > 1 and not same_lang:
             continue
         tracks.append(
             CaptionTrack(
@@ -73,7 +84,7 @@ def caption_tracks(info: Mapping[str, Any]) -> list[CaptionTrack]:
                 kind="auto",
                 formats=_formats(formats),
                 name=name,
-                is_original_language=True if (is_orig_key or same_lang) else None,
+                is_original_language=True if same_lang else None,
                 translated=False,
             )
         )

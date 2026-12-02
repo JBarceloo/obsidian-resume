@@ -98,3 +98,24 @@ def test_x_metadata() -> None:
     assert md.creator == "Example Dev"
     assert md.duration_seconds == 95
     assert md.caption_tracks == []
+
+
+def test_auto_dubbed_video_uses_declared_language_not_first_orig_track() -> None:
+    from video_knowledge_mcp.video.metadata import caption_tracks, select_caption_track
+
+    fmt = [{"ext": "vtt", "name": "x"}]
+    info = {
+        "language": "en-US",
+        "automatic_captions": {
+            "bn-orig": fmt,
+            "bn": fmt,
+            "en-orig": fmt,
+            "en": fmt,
+            "es-orig": fmt,
+            "fr": fmt,
+        },
+    }
+    tracks = caption_tracks(info)
+    assert {t.language for t in tracks} == {"en-orig", "en"}
+    selected = select_caption_track(tracks, original_language="en-US", preferred_languages=["es"])
+    assert selected is not None and selected.language == "en-orig"
