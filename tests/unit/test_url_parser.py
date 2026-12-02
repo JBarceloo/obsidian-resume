@@ -102,3 +102,15 @@ def test_allowlist_is_configurable() -> None:
 def test_is_allowed_host_requires_label_boundary() -> None:
     assert is_allowed_host("www.youtube.com.", ALLOWED)
     assert not is_allowed_host("fakeyoutube.com", ALLOWED)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.com\\.youtube.com/watch?v=dQw4w9WgXcQ", "https://x.com/u/status/12٣"],
+)
+def test_verifier_regressions_rejected(url: str) -> None:
+    from video_knowledge_mcp.errors import VideoKnowledgeError
+    from video_knowledge_mcp.video.url_parser import parse_video_url
+
+    with pytest.raises(VideoKnowledgeError):
+        parse_video_url(url, ["youtube.com", "youtu.be", "x.com", "twitter.com"])

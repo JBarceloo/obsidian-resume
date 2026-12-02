@@ -44,12 +44,38 @@ def which(binary: str) -> str | None:
     return shutil.which(binary)
 
 
+_SECRET_MARKERS = (
+    "KEY",
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "CREDENTIAL",
+    "AUTH",
+    "BEARER",
+    "COOKIE",
+    "_PAT",
+    "SESSION",
+)
+_EXTRA_SECRET_NAMES: set[str] = set()
+
+
+def _is_secret_name(name: str) -> bool:
+    upper = name.upper()
+    return any(marker in upper for marker in _SECRET_MARKERS)
+
+
+def register_secret_env(name: str) -> None:
+    """Never pass this variable (e.g. a custom ``api_key_env``) to child processes."""
+    _EXTRA_SECRET_NAMES.add(name)
+
+
 def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     """Environment for child processes, without provider secrets."""
     env = {
         key: value
         for key, value in os.environ.items()
-        if not any(marker in key.upper() for marker in ("API_KEY", "TOKEN", "SECRET", "PASSWORD"))
+        if not _is_secret_name(key) and key not in _EXTRA_SECRET_NAMES
     }
     env.setdefault("LC_ALL", "C.UTF-8")
     if extra:

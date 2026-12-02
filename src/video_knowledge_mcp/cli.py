@@ -14,6 +14,7 @@ import sys
 from . import __version__
 from .errors import VideoKnowledgeError
 from .logging_setup import configure_logging, redaction_filter
+from .procs import register_secret_env
 from .settings import load_settings
 
 
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(settings.app.log_level)
     gemini_key = settings.secret(settings.providers.gemini.api_key_env)
     redaction_filter().add_secret(gemini_key)
+    register_secret_env(settings.providers.gemini.api_key_env)
 
     command = args.command or "serve"
     if command == "serve":

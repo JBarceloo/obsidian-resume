@@ -150,6 +150,7 @@ def ensure_dashboard(settings: Settings) -> str | None:
     if target.exists():
         return None
     target.parent.mkdir(parents=True, exist_ok=True)
+    target = paths.resolve(rel, for_write=True, suffixes=(".base",))  # re-check after mkdir
     fd, temp = tempfile.mkstemp(prefix=".vk-", suffix=".tmp", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:

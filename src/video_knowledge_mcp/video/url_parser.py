@@ -16,7 +16,7 @@ from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..models import VideoRef
 
 _YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-_X_STATUS_ID = re.compile(r"^\d{1,25}$")
+_X_STATUS_ID = re.compile(r"^[0-9]{1,25}$")
 _X_USER = re.compile(r"^[A-Za-z0-9_]{1,30}$")
 _MAX_URL_LENGTH = 2048
 
@@ -65,6 +65,8 @@ def parse_video_url(raw_url: str, allowed_domains: Iterable[str]) -> VideoRef:
 
     if parts.scheme.lower() not in {"http", "https"}:
         raise _reject("Only http(s) URLs are accepted.")
+    if "\\" in parts.netloc:
+        raise _reject("Backslashes are not allowed in the host.")
     if parts.username is not None or parts.password is not None or "@" in parts.netloc:
         raise _reject("URLs with embedded credentials are not accepted.")
     try:

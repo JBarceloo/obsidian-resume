@@ -431,3 +431,19 @@ async def test_mcp_save_video_article(settings: Settings, vault: Path) -> None:
         payload = json.loads(bad.content[0].text[bad.content[0].text.index("{") :])
         assert payload["error"]["code"] == "job_not_found"
     assert not any(name.startswith(".vk-") for _, _, files in os.walk(vault) for name in files)
+
+
+def test_untrusted_metadata_and_line_separators_are_neutralized() -> None:
+    from video_knowledge_mcp.articles import _neutralize, _source_section
+
+    assert _neutralize("a\r```dataviewjs dv.evil()\x85```") == "a ```dataviewjs dv.evil() ```"
+    metadata = _metadata().model_copy(
+        update={"creator": "C](javascript:alert(1)) [[Evil]]", "creator_url": "https://e/)\n[[x]]"}
+    )
+    transcript = TranscriptResult(
+        segments=SEGMENTS, language="en", method="captions", provider="youtube"
+    )
+    section = _source_section(metadata, transcript, "[[T]]")
+    assert "[[Evil]]" not in section and "[[x]]" not in section
+    assert "javascript:" not in section.split("(", 1)[0]
+    assert section.count("\n") == 5

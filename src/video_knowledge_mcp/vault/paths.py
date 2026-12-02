@@ -25,6 +25,15 @@ _RESERVED = {
     *(f"lpt{i}" for i in range(1, 10)),
 }
 PROTECTED_DIRS = (".obsidian", ".trash", ".git")
+_MAX_NAME_BYTES = 200  # most filesystems allow 255 bytes per name; leave room for suffixes
+
+
+def _folded(part: str) -> str:
+    """Comparison key for folder names: case-insensitive, ignoring trailing dots/spaces."""
+    return part.casefold().rstrip(" .")
+
+
+_PROTECTED_FOLDED = frozenset(_folded(p) for p in PROTECTED_DIRS)
 
 
 def _reject(message: str) -> VideoKnowledgeError:
@@ -45,6 +54,8 @@ def safe_filename(title: str, *, max_length: int = 120) -> str:
         cut = text[:max_length]
         text = cut.rsplit(" ", 1)[0] if " " in cut[max_length // 2 :] else cut
         text = text.strip().strip(".").strip()
+    while len(text.encode("utf-8")) > _MAX_NAME_BYTES:
+        text = text[:-1].rstrip(" .")
     if not text or text.lower() in _RESERVED:
         text = f"Untitled {text}".strip()
     return text
@@ -72,9 +83,14 @@ class VaultPaths:
         return PurePosixPath(*parts)
 
     def is_excluded(self, rel: PurePosixPath | str) -> bool:
-        parts = PurePosixPath(rel).parts
+        """Configured folders (case-insensitive) and protected folders at any depth."""
+        parts = tuple(_folded(p) for p in PurePosixPath(rel).parts)
+        if any(p in _PROTECTED_FOLDED for p in parts):
+            return True
         return bool(parts) and any(
-            parts[: len(PurePosixPath(ex).parts)] == PurePosixPath(ex).parts for ex in self.excluded
+            parts[: len(PurePosixPath(ex).parts)]
+            == tuple(_folded(p) for p in PurePosixPath(ex).parts)
+            for ex in self.excluded
         )
 
     def resolve(
@@ -95,10 +111,14 @@ class VaultPaths:
         real = probe.resolve()
         if real != self.root and self.root not in real.parents:
             raise _reject("The path resolves outside the vault (symlink).")
+        if real != self.root and self.is_excluded(real.relative_to(self.root).as_posix()):
+            raise _reject("The path resolves into a protected folder (symlink).")
         if absolute.is_symlink():
             target = absolute.resolve()
             if self.root not in target.parents:
                 raise _reject("The note is a symlink pointing outside the vault.")
+            if self.is_excluded(target.relative_to(self.root).as_posix()):
+                raise _reject("The note is a symlink into a protected folder.")
             if for_write:
                 raise _reject("Refusing to write through a symlink.")
         return absolute

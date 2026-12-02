@@ -6,7 +6,7 @@ import logging
 from functools import cached_property
 
 from .articles import ArticleService
-from .errors import VideoKnowledgeError
+from .errors import ErrorCode, Stage, VideoKnowledgeError
 from .jobs.manager import JobManager
 from .jobs.repository import Repository
 from .knowledge.concepts import ConceptService
@@ -72,6 +72,17 @@ class AppContainer:
             return None
 
     async def startup(self) -> None:
+        vault = self.settings.vault.path
+        for path in (self.settings.storage.temp_dir, self.settings.storage.state_db.parent):
+            if vault and (
+                path.resolve() == vault.resolve() or vault.resolve() in path.resolve().parents
+            ):
+                raise VideoKnowledgeError(
+                    ErrorCode.VAULT_NOT_CONFIGURED,
+                    f"{path} is inside the vault; state and temporary audio must stay outside.",
+                    recovery="Move [storage].state_db and [storage].temp_dir outside the vault.",
+                    stage=Stage.CONFIGURATION,
+                )
         self.settings.storage.temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.jobs.startup()
 

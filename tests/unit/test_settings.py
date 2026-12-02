@@ -74,3 +74,41 @@ def test_binary_paths_expand_home(monkeypatch) -> None:
     )
     assert settings.providers.whisper_cpp.binary == "/home/someone/bin/whisper-cli"
     assert settings.extractor.binary == "yt-dlp"
+
+
+def test_tracebacks_and_bearer_tokens_are_redacted() -> None:
+    import io
+    import logging
+
+    from video_knowledge_mcp.logging_setup import RedactingFilter, RedactingFormatter
+
+    redactor = RedactingFilter(["AIzaSyFAKEFAKEFAKEFAKE12345"])
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(RedactingFormatter("%(message)s", redactor))
+    handler.addFilter(redactor)
+    logger = logging.getLogger("redaction-test")
+    logger.addHandler(handler)
+    try:
+        raise RuntimeError("GET https://g/?key=AIzaSyFAKEFAKEFAKEFAKE12345 Bearer abcdefghijkl")
+    except RuntimeError:
+        logger.exception("crash")
+    logger.removeHandler(handler)
+    output = stream.getvalue()
+    assert "AIzaSyFAKE" not in output
+    assert "abcdefghijkl" not in output
+    assert redactor.redact("Authorization: Bearer abc.def.ghi") == "Authorization: ***"
+
+
+def test_child_env_drops_secret_like_variables(monkeypatch) -> None:
+    from video_knowledge_mcp.procs import child_env, register_secret_env
+
+    for name in ("OPENAI_KEY", "GITHUB_PAT", "ANTHROPIC_AUTH", "GEMINI_API_KEY", "MY_GEMINI"):
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    register_secret_env("MY_GEMINI")
+    env = child_env()
+    assert env["PATH"] == "/usr/bin"
+    assert not {"OPENAI_KEY", "GITHUB_PAT", "ANTHROPIC_AUTH", "GEMINI_API_KEY", "MY_GEMINI"} & set(
+        env
+    )

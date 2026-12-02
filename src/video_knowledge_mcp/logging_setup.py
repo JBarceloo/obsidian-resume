@@ -8,7 +8,12 @@ import sys
 
 _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (
-        re.compile(r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[=:]\s*)\S+"),
+        re.compile(r"(?i)(authorization)(\s*[=:]\s*)[^\n]+"),
+        r"\1\2***",
+    ),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]{8,}"), "Bearer ***"),
+    (
+        re.compile(r"(?i)(api[_-]?key|token|secret|password)(\s*[=:]\s*)\S+"),
         r"\1\2***",
     ),
     (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "***"),
@@ -44,6 +49,17 @@ class RedactingFilter(logging.Filter):
         return True
 
 
+class RedactingFormatter(logging.Formatter):
+    """Redacts the whole formatted record, including tracebacks and stack info."""
+
+    def __init__(self, fmt: str, redactor: RedactingFilter) -> None:
+        super().__init__(fmt)
+        self._redactor = redactor
+
+    def format(self, record: logging.LogRecord) -> str:
+        return self._redactor.redact(super().format(record))
+
+
 _FILTER = RedactingFilter()
 
 
@@ -56,7 +72,9 @@ def configure_logging(level: str = "INFO") -> None:
     for handler in list(root.handlers):
         root.removeHandler(handler)
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(
+        RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s", _FILTER)
+    )
     handler.addFilter(_FILTER)
     root.addHandler(handler)
     root.setLevel(level)

@@ -420,7 +420,7 @@ class ArticleService:
             "source_platform": metadata.platform,
             "source_id": metadata.video_id,
             "creator": metadata.creator,
-            "creator_url": metadata.creator_url,
+            "creator_url": _safe_url(metadata.creator_url),
             "published_at": _as_date(metadata.published_at),
             "processed_at": date.today(),
             "language": draft.language,
@@ -528,22 +528,25 @@ def _tags(values: list[str]) -> list[str]:
     return list(dict.fromkeys(tags))
 
 
-def _neutralize(text: str) -> str:
-    """Untrusted transcript text must never create links, embeds or comments."""
-    return (
-        text.replace("[[", "\\[\\[")
-        .replace("]]", "\\]\\]")
-        .replace("%%", "\\%\\%")
-        .replace("\n", " ")
-    )
+def _neutralize(text: str | None) -> str:
+    """Untrusted text: one line (any line separator), no links, embeds or comments."""
+    flat = " ".join((text or "").split())
+    return flat.replace("[[", "\\[\\[").replace("]]", "\\]\\]").replace("%%", "\\%\\%")
+
+
+def _safe_url(url: str | None) -> str | None:
+    """Only plain http(s) URLs without spaces or Markdown-breaking characters."""
+    if url and re.fullmatch(r"https?://[^\s()<>\[\]]+", url):
+        return url
+    return None
 
 
 def _source_section(
     metadata: VideoMetadata, transcript: TranscriptResult, transcript_link: str
 ) -> str:
-    creator = metadata.creator or "desconocido"
-    if metadata.creator_url:
-        creator = f"[{creator}]({metadata.creator_url})"
+    creator = _neutralize(metadata.creator).replace("[", "(").replace("]", ")") or "desconocido"
+    if creator_url := _safe_url(metadata.creator_url):
+        creator = f"[{creator}]({creator_url})"
     method = {"captions": "subtítulos", "provider": "proveedor externo", "local": "local"}[
         transcript.method
     ]

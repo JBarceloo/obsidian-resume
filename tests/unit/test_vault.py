@@ -344,3 +344,27 @@ def test_frontmatter_never_emits_yaml_aliases() -> None:
     text = frontmatter.dump({"created_at": today, "updated_at": today, "a": ["x"], "b": ["x"]})
     assert "&" not in text and "*" not in text
     assert "created_at: 2026-12-02\nupdated_at: 2026-12-02\n" in text
+
+
+# ------------------------------------------------- verifier regressions
+def test_symlink_into_protected_folder_is_rejected(vault: Path) -> None:
+    (vault / "toobs").symlink_to(vault / ".obsidian", target_is_directory=True)
+    with pytest.raises(VideoKnowledgeError):
+        VaultPaths(vault).resolve("toobs/x.md", for_write=True)
+    (vault / ".obsidian" / "app.md").write_text("x")
+    (vault / "app-link.md").symlink_to(vault / ".obsidian" / "app.md")
+    with pytest.raises(VideoKnowledgeError):
+        VaultPaths(vault).resolve("app-link.md")
+
+
+@pytest.mark.parametrize(
+    "rel", [".Obsidian/x.md", ".OBSIDIAN/x.md", ".obsidian /x.md", "n/.git/x.md"]
+)
+def test_protected_folders_case_and_depth(vault: Path, rel: str) -> None:
+    with pytest.raises(VideoKnowledgeError):
+        VaultPaths(vault).resolve(rel, for_write=True)
+
+
+def test_safe_filename_limits_bytes() -> None:
+    assert len(safe_filename("é" * 130).encode()) <= 200
+    assert len(safe_filename("漢" * 120).encode()) <= 200
