@@ -5,10 +5,14 @@ from __future__ import annotations
 import logging
 from functools import cached_property
 
+from .articles import ArticleService
+from .errors import VideoKnowledgeError
 from .jobs.manager import JobManager
 from .jobs.repository import Repository
+from .knowledge.index import VaultIndex
 from .settings import Settings
 from .transcription.factory import ProviderRegistry, build_registry
+from .vault.filesystem import FilesystemVault
 from .video.extractor import YtDlpExtractor
 from .video.media import MediaProcessor
 
@@ -28,9 +32,29 @@ class AppContainer:
     def allowed_domains(self) -> list[str]:
         return list(self.settings.extractor.allowed_domains)
 
+    # The vault is optional at startup (video tools work without it); vault
+    # services are built on first use and raise vault_not_configured if missing.
+    @cached_property
+    def vault(self) -> FilesystemVault:
+        root = self.settings.require_vault()
+        lock_dir = self.settings.storage.state_db.parent / "locks"
+        return FilesystemVault(root, lock_dir, self.settings.vault.excluded_folders)
+
+    @cached_property
+    def index(self) -> VaultIndex:
+        return VaultIndex(self.vault)
+
+    @cached_property
+    def articles(self) -> ArticleService:
+        return ArticleService(self.settings, self.vault, self.index, self.jobs)
+
     async def find_existing_article(self, platform: str, video_id: str) -> dict[str, str] | None:
-        """Return paths of an article already saved for this video (vault lookup)."""
-        return None
+        """Paths of an article already saved for this video, or None (also without a vault)."""
+        try:
+            return self.articles.find_existing(platform, video_id)
+        except VideoKnowledgeError as exc:
+            logger.info("existing-article lookup skipped: %s", exc.message)
+            return None
 
     async def startup(self) -> None:
         self.settings.storage.temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

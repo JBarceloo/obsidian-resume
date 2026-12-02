@@ -1,0 +1,161 @@
+"""Article tools: editorial guidelines and saving the article + transcript."""
+
+from typing import Annotated, Literal
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
+
+from ..articles import ArticleDraft
+from ..guidelines import article_guidelines
+from ..knowledge.relations import RejectedRelation, RelationInput, ResolvedRelation
+from .common import container, tool_errors
+
+ShortText = Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class GuidelinesResult(BaseModel):
+    guidelines: str
+
+
+class RelationSummary(BaseModel):
+    target: str
+    type: str
+    confidence: float
+
+    @classmethod
+    def of(cls, relation: ResolvedRelation) -> "RelationSummary":
+        return cls(target=relation.target_path, type=relation.type, confidence=relation.confidence)
+
+
+class SaveArticleResult(BaseModel):
+    status: Literal["created", "exists", "updated", "revision_created"]
+    article_path: str = Field(description="Vault-relative path of the article.")
+    transcript_path: str = Field(description="Vault-relative path of the transcript.")
+    article_link: str
+    linked_relations: list[RelationSummary] = Field(default_factory=list)
+    pending_relations: list[RelationSummary] = Field(
+        default_factory=list,
+        description="Relations below the link threshold: listed in the article for review, "
+        "not linked.",
+    )
+    rejected_relations: list[RejectedRelation] = Field(default_factory=list)
+    unresolved_links: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    next_step: str
+
+
+def register(mcp: MCPServer) -> None:
+    @mcp.tool(
+        name="get_article_guidelines",
+        description=(
+            "Editorial rules, article structure, relation types and linking rules for writing "
+            "the Spanish article. Call once per session before writing the first article."
+        ),
+        annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True),
+        structured_output=True,
+    )
+    @tool_errors
+    async def get_article_guidelines() -> GuidelinesResult:
+        return GuidelinesResult(guidelines=article_guidelines())
+
+    @mcp.tool(
+        name="save_video_article",
+        description=(
+            "Save the article you wrote plus the stored transcript (verbatim, taken from the "
+            "job, never from you) into the vault, linked to each other. Validates relations "
+            "against existing notes. Idempotent: if an article for the video exists, nothing is "
+            "written unless update_existing=true; hand-edited articles are never overwritten "
+            "(a revision note is created instead). Returns vault-relative paths."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True
+        ),
+        structured_output=True,
+    )
+    @tool_errors
+    async def save_video_article(
+        job_id: Annotated[str, Field(max_length=64, description="Job whose transcript is ready.")],
+        title: Annotated[
+            str,
+            Field(
+                min_length=3,
+                max_length=200,
+                description="Descriptive, non-sensationalist Spanish title of the article.",
+            ),
+        ],
+        article_markdown: Annotated[
+            str,
+            Field(
+                min_length=200,
+                max_length=200_000,
+                description="Article body in Markdown, without frontmatter, H1, "
+                "'Relaciones con mi conocimiento' or 'Fuente' sections.",
+            ),
+        ],
+        summary: Annotated[
+            str, Field(min_length=20, max_length=1000, description="Two or three sentences.")
+        ],
+        draft_model: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=100,
+                description="Model that wrote the article (e.g. the active agent model).",
+            ),
+        ],
+        ctx: Context,
+        concepts: Annotated[
+            list[ShortText], Field(max_length=30, description="Key concepts of the article.")
+        ] = [],  # noqa: B006 - pydantic copies defaults
+        topics: Annotated[list[ShortText], Field(max_length=15)] = [],  # noqa: B006
+        tags: Annotated[
+            list[ShortText], Field(max_length=15, description="Extra tags (no '#').")
+        ] = [],  # noqa: B006
+        relations: Annotated[
+            list[RelationInput],
+            Field(max_length=25, description="Typed, justified relations to existing notes."),
+        ] = [],  # noqa: B006
+        language: Annotated[str, Field(min_length=2, max_length=10)] = "es",
+        update_existing: Annotated[
+            bool,
+            Field(description="Only when the user explicitly asked to update the article."),
+        ] = False,
+    ) -> SaveArticleResult:
+        app = container(ctx)
+        outcome = await app.articles.save(
+            ArticleDraft(
+                job_id=job_id,
+                title=title.strip(),
+                body=article_markdown,
+                summary=summary.strip(),
+                topics=topics,
+                concepts=concepts,
+                relations=relations,
+                draft_model=draft_model.strip(),
+                language=language,
+                tags=tags,
+                update_existing=update_existing,
+            )
+        )
+        if outcome.status == "exists":
+            next_step = "Report the existing article path to the user; nothing was written."
+        elif outcome.unresolved_links:
+            next_step = (
+                "Create concept notes for the unresolved links that deserve one "
+                "(create_concept_note), then report the paths to the user."
+            )
+        else:
+            next_step = "Report the article and transcript paths to the user."
+        return SaveArticleResult(
+            status=outcome.status,
+            article_path=outcome.article_path,
+            transcript_path=outcome.transcript_path,
+            article_link=outcome.article_link,
+            linked_relations=[RelationSummary.of(r) for r in outcome.linked_relations],
+            pending_relations=[RelationSummary.of(r) for r in outcome.pending_relations],
+            rejected_relations=outcome.rejected_relations,
+            unresolved_links=outcome.unresolved_links,
+            warnings=outcome.warnings,
+            next_step=next_step,
+        )

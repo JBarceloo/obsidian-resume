@@ -303,6 +303,7 @@ async def test_mcp_transcript_tools_paginate(
             ).structured_content
         assert status["status"] == "transcript_ready"
         assert status["source_id"] == "youtube:dQw4w9WgXcQ"
+        assert status["transcript"]["method"] == "provider"
         page = (
             await client.call_tool("get_transcript", {"source_id": "youtube:dQw4w9WgXcQ"})
         ).structured_content

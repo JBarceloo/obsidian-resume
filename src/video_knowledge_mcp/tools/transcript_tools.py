@@ -68,7 +68,7 @@ def _status_result(record: JobRecord, *, reused: bool = False) -> JobStatusResul
     if record.result and "segments" in record.result:
         summary = TranscriptSummary(
             language=record.result.get("language"),
-            method=None,
+            method=record.result.get("method"),
             provider=record.provider,
             segments=record.result.get("segments"),
             characters=record.result.get("characters"),

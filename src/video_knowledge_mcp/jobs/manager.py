@@ -151,6 +151,10 @@ class JobManager:
             )
         return record
 
+    def jobs_for_source(self, platform: str, video_id: str) -> list[JobRecord]:
+        """Jobs for one video, newest first."""
+        return self._repo.jobs_for_source(platform, video_id)
+
     async def wait(self, job_id: str, seconds: float) -> JobRecord:
         record = self.get(job_id)
         deadline = time.monotonic() + max(0.0, min(seconds, self._settings.app.max_wait_seconds))
@@ -374,6 +378,8 @@ class JobManager:
                 "segments": len(result.segments),
                 "characters": len(result.text),
                 "language": result.language,
+                "method": result.method,
+                "captions_kind": result.captions_kind,
             },
         )
 
