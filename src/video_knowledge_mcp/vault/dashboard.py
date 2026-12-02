@@ -90,6 +90,16 @@ views:
         direction: DESC
 
   - type: table
+    name: "Por tipo"
+    groupBy:
+      property: article_type
+      direction: ASC
+    order:
+      - file.name
+      - creator
+      - published_at
+
+  - type: table
     name: "Por tema"
     groupBy:
       property: topics

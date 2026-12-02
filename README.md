@@ -55,10 +55,10 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 
 | Note | Location | Contents |
 |------|----------|----------|
-| Article | `01 - Sources/Video Articles/YYYY-MM-DD - Title.md` | Spanish article, typed relations (`extends`, `supports`, `contradicts`…), source section |
+| Article | `01 - Sources/Video Articles/YYYY-MM-DD - Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
 | Transcript | `01 - Sources/Transcripts/YYYY-MM-DD - Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
 | Concept | `02 - Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded |
-| Dashboard | `05 - Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/topic/creator, pending review, with relations, contradictions |
+| Dashboard | `05 - Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
 
 ## Safety rules
 

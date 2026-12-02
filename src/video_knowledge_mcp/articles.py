@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 SOURCE_HEADING = "Fuente"
 SaveStatus = Literal["created", "exists", "updated", "revision_created"]
 _TAG_INVALID = re.compile(r"[^\w/-]+", re.UNICODE)
+_CHAPTER_HEADING = re.compile(
+    r"^(?P<heading>#{2,6} .*?\S)\s*(?:·\s*)?\[(?P<stamp>(?:\d{1,2}:)?\d{1,2}:\d{2})\]\s*$"
+)
+ArticleType = Literal["informative", "tutorial", "interview", "talk", "review", "news", "other"]
 
 
 @dataclass
@@ -65,6 +69,7 @@ class ArticleDraft:
     tags: list[str] = field(default_factory=list)
     update_existing: bool = False
     backlinks: bool = True
+    article_type: ArticleType | None = None
 
 
 @dataclass
@@ -414,6 +419,7 @@ class ArticleService:
             typed.setdefault(relation.type, []).append(relation.target_link)
         properties: dict[str, Any] = {
             "type": "video-article",
+            "article_type": draft.article_type,
             "title": draft.title,
             "source_title": metadata.title,
             "source_url": metadata.canonical_url,
@@ -442,6 +448,7 @@ class ArticleService:
             "has_contradictions": any(r.type == "contradicts" for r in relations) or None,
             "pipeline_version": PIPELINE_VERSION,
         }
+        body = _link_chapter_timestamps(body, metadata)
         parts = [frontmatter.dump(properties), f"\n# {draft.title}\n\n", body.strip(), "\n"]
         if relations:
             parts.append(f"\n## {RELATIONS_HEADING}\n\n")
@@ -532,6 +539,33 @@ def _neutralize(text: str | None) -> str:
     """Untrusted text: one line (any line separator), no links, embeds or comments."""
     flat = " ".join((text or "").split())
     return flat.replace("[[", "\\[\\[").replace("]]", "\\]\\]").replace("%%", "\\%\\%")
+
+
+def _link_chapter_timestamps(body: str, metadata: VideoMetadata) -> str:
+    """Move a trailing `[MM:SS]` off a heading into a chapter line below it.
+
+    Headings stay clean so `[[Note#Heading]]` links keep working; on YouTube the chapter
+    line opens the video at that second. Code fences are left untouched.
+    """
+    out: list[str] = []
+    fenced = False
+    for line in body.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        match = None if fenced else _CHAPTER_HEADING.match(line)
+        if not match:
+            out.append(line)
+            continue
+        stamp = match["stamp"]
+        seconds = 0
+        for part in stamp.split(":"):
+            seconds = seconds * 60 + int(part)
+        if metadata.platform == "youtube":
+            chapter = f"[▶ {stamp}]({metadata.canonical_url}&t={seconds}s)"
+        else:
+            chapter = f"▶ {stamp}"
+        out.extend([match["heading"], "", chapter])
+    return "\n".join(out)
 
 
 def _safe_url(url: str | None) -> str | None:

@@ -36,10 +36,10 @@ Use when the user pastes a youtube.com, youtu.be, x.com or twitter.com video URL
 1. `inspect_video(url)`.
 2. `start_transcription(url)`; poll `get_job_status(job_id, wait_seconds=25)`.
 3. `get_article_guidelines()` once per session; read the transcript.
-4. Write the article body following the guidelines.
+4. Classify the video (`informative`, `tutorial`, `interview`, `talk`, `review`, `news`, `other`) and write the article for a reader with that type's template: ideas over chronology, one timestamp per chapter heading.
 5. `find_related_notes(title, summary, concepts)`; read top candidates with `get_note`.
-6. `save_video_article(job_id, title, article_markdown, summary, draft_model, concepts, topics, relations)`.
-7. Optionally `create_concept_note` with the article path in `source_paths`.
+6. `save_video_article(job_id, title, article_markdown, summary, draft_model, concepts, topics, relations, article_type)`.
+7. Evaluate the key concepts (usually 2–4): `find_duplicate_notes`, then `create_concept_note` with the article path in `source_paths`. If none qualifies, say why.
 
 ## Output Contract
 

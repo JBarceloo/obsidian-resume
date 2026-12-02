@@ -6,7 +6,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from ..articles import ArticleDraft
+from ..articles import ArticleDraft, ArticleType
 from ..guidelines import article_guidelines
 from ..knowledge.graph import Proposal
 from ..knowledge.relations import RejectedRelation, RelationInput, ResolvedRelation
@@ -134,6 +134,13 @@ def register(mcp: MCPServer) -> None:
                 "become a proposal)."
             ),
         ] = True,
+        article_type: Annotated[
+            ArticleType | None,
+            Field(
+                description="Kind of video, chosen before writing; it selects the article "
+                "template (see get_article_guidelines)."
+            ),
+        ] = None,
     ) -> SaveArticleResult:
         app = container(ctx)
         outcome = await app.articles.save(
@@ -150,6 +157,7 @@ def register(mcp: MCPServer) -> None:
                 tags=tags,
                 update_existing=update_existing,
                 backlinks=backlinks,
+                article_type=article_type,
             )
         )
         if outcome.status == "exists":

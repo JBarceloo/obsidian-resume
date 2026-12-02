@@ -393,7 +393,10 @@ async def test_mcp_save_video_article(settings: Settings, vault: Path) -> None:
         names = {tool.name for tool in (await client.list_tools()).tools}
         assert {"get_article_guidelines", "save_video_article"} <= names
         guidelines = await client.call_tool("get_article_guidelines", {})
-        assert "contradicts" in guidelines.structured_content["guidelines"]
+        text = guidelines.structured_content["guidelines"]
+        assert "contradicts" in text
+        for article_type in ("informative", "tutorial", "interview", "talk", "review", "news"):
+            assert f"`{article_type}`" in text
         result = await client.call_tool(
             "save_video_article",
             {
@@ -404,6 +407,7 @@ async def test_mcp_save_video_article(settings: Settings, vault: Path) -> None:
                 "draft_model": "test-model",
                 "concepts": ["Agent Memory"],
                 "relations": [_relation().model_dump(exclude_none=True)],
+                "article_type": "informative",
             },
         )
         assert not result.is_error, result.content
@@ -411,7 +415,8 @@ async def test_mcp_save_video_article(settings: Settings, vault: Path) -> None:
         assert data["status"] == "created"
         assert data["article_path"].startswith("01 - Sources/Video Articles/")
         assert data["linked_relations"][0]["type"] == "extends"
-        assert (vault / data["article_path"]).is_file()
+        props, _, _ = frontmatter.split((vault / data["article_path"]).read_text(encoding="utf-8"))
+        assert props["article_type"] == "informative"
 
         status = await client.call_tool("get_job_status", {"job_id": "job1"})
         assert status.structured_content["status"] == "completed"
@@ -447,3 +452,36 @@ def test_untrusted_metadata_and_line_separators_are_neutralized() -> None:
     assert "[[Evil]]" not in section and "[[x]]" not in section
     assert "javascript:" not in section.split("(", 1)[0]
     assert section.count("\n") == 5
+
+
+CHAPTER_BODY = (
+    BODY.replace("## Desarrollo", "## Desarrollo · [01:10]").replace(
+        "## Conclusiones", "## Conclusiones [1:02:03]"
+    )
+    + "\n```\n## Not a heading [00:05]\n```\n"
+)
+
+
+async def test_article_type_is_recorded_in_frontmatter(app: AppContainer, vault: Path) -> None:
+    outcome = await app.articles.save(_draft(article_type="informative"))
+    props, _, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
+    assert props["article_type"] == "informative"
+
+
+async def test_article_type_is_omitted_when_not_given(app: AppContainer, vault: Path) -> None:
+    outcome = await app.articles.save(_draft())
+    props, _, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
+    assert "article_type" not in props
+
+
+async def test_chapter_timestamps_become_links_below_clean_headings(
+    app: AppContainer, vault: Path
+) -> None:
+    outcome = await app.articles.save(_draft(body=CHAPTER_BODY))
+    _, body, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert f"## Desarrollo\n\n[▶ 01:10]({url}&t=70s)\n\nExplica" in body
+    assert f"## Conclusiones\n\n[▶ 1:02:03]({url}&t=3723s)\n\nConcluye" in body
+    # Inline timestamps in prose and headings inside code fences are left alone.
+    assert "por qué importa para tareas largas (01:10)." in body
+    assert "## Not a heading [00:05]" in body
