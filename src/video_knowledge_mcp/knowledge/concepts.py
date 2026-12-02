@@ -94,7 +94,9 @@ class ConceptService:
 
         content = self.render(title, body, draft, sources, related)
         reason = None
-        if duplicates:
+        if not self._settings.vault.create_concept_notes:
+            reason = "automatic concept-note creation is disabled ([vault].create_concept_notes)"
+        elif duplicates:
             reason = "similar notes exist: " + ", ".join(
                 f"{d.record.path} ({d.kind} {d.similarity:.2f})" for d in duplicates[:5]
             )

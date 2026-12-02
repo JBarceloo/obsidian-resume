@@ -60,3 +60,17 @@ def test_require_vault(tmp_path: Path) -> None:
     assert exc.value.code == ErrorCode.VAULT_NOT_CONFIGURED
     settings.vault.path = tmp_path
     assert settings.require_vault() == tmp_path
+
+
+def test_binary_paths_expand_home(monkeypatch) -> None:
+    from video_knowledge_mcp.settings import Settings
+
+    monkeypatch.setenv("HOME", "/home/someone")
+    settings = Settings.model_validate(
+        {
+            "providers": {"whisper_cpp": {"binary": "~/bin/whisper-cli"}},
+            "extractor": {"binary": "yt-dlp"},
+        }
+    )
+    assert settings.providers.whisper_cpp.binary == "/home/someone/bin/whisper-cli"
+    assert settings.extractor.binary == "yt-dlp"

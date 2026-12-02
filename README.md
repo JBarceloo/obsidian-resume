@@ -1,0 +1,106 @@
+# video-knowledge-mcp
+
+Paste a YouTube or X video URL into Claude Code or Antigravity and get back a complete Spanish article in your Obsidian vault, a separate verbatim transcript, and justified links to the notes you already have. There is no browser extension, no Inbox folder and no watcher: the agent calls this local MCP server (stdio) and replies with the paths it created.
+
+## Quick path
+
+1. Install the system tools (Arch / Omarchy):
+   ```bash
+   sudo pacman -S --needed yt-dlp ffmpeg nodejs   # node lets yt-dlp solve YouTube JS challenges
+   ```
+   You also need [uv](https://docs.astral.sh/uv/) (`mise use -g uv` or `pacman -S uv`).
+2. Install the project and check the environment:
+   ```bash
+   cd ~/Dev/obsidian-resume
+   uv sync
+   mkdir -p ~/.config/video-knowledge-mcp
+   cp examples/config.example.toml ~/.config/video-knowledge-mcp/config.toml   # set [vault].path
+   uv run video-knowledge-mcp doctor
+   uv run video-knowledge-mcp init-vault   # creates missing folders and the Video Library base
+   ```
+3. Register the server in your clients (use the absolute path of `uv`, `which uv`):
+   ```bash
+   claude mcp add --scope user --transport stdio video-knowledge -- \
+     "$(which uv)" --directory ~/Dev/obsidian-resume run --frozen video-knowledge-mcp
+   agy mcp add video-knowledge "$(which uv)" --directory ~/Dev/obsidian-resume run --frozen video-knowledge-mcp
+   ```
+4. In the chat, paste a URL: `https://www.youtube.com/watch?v=…`. The agent returns the article path, the transcript path, the relations it created and any pending proposals.
+
+The bundled skill `skills/video-knowledge/SKILL.md` tells the agent the workflow. Link it into your shared skills folder: `ln -s ~/Dev/obsidian-resume/skills/video-knowledge ~/.agents/skills/video-knowledge` (then into `~/.claude/skills/` and `~/.gemini/skills/` if those folders are not already linked).
+
+## How transcription works
+
+The agent model writes the article. It never transcribes: Claude Code and Antigravity are clients, not transcription providers.
+
+| Step | Provider | Needs |
+|------|----------|-------|
+| 1 | Captions published on the platform (manual first, then original-language automatic) | nothing |
+| 2 | Gemini API (`generate_content` + Files API; public YouTube videos by URL) | `GEMINI_API_KEY` in `~/.config/video-knowledge-mcp/.env` (chmod 600) |
+| 3 | whisper.cpp, local (Vulkan on AMD GPUs) | `[providers.whisper_cpp]` enabled |
+
+Strategies: `auto` (1 → 2 → 3), `captions`, `provider` (2 → 3), `local` (3). A Gemini or Google One subscription does **not** include API access; the key comes from Google AI Studio.
+
+### whisper.cpp with Vulkan (optional)
+
+```bash
+sudo pacman -S --needed cmake vulkan-headers spirv-headers shaderc vulkan-radeon
+git clone https://github.com/ggml-org/whisper.cpp ~/src/whisper.cpp && cd ~/src/whisper.cpp
+cmake -B build -DGGML_VULKAN=ON && cmake --build build -j --config Release
+sh ./models/download-ggml-model.sh large-v3-turbo-q5_0
+```
+
+Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. `doctor` shows the backend; with `backend = "vulkan"` the job fails instead of silently using the CPU.
+
+## What gets written
+
+| Note | Location | Contents |
+|------|----------|----------|
+| Article | `01 - Sources/Video Articles/YYYY-MM-DD - Title.md` | Spanish article, typed relations (`extends`, `supports`, `contradicts`…), source section |
+| Transcript | `01 - Sources/Transcripts/YYYY-MM-DD - Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
+| Concept | `02 - Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded |
+| Dashboard | `05 - Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/topic/creator, pending review, with relations, contradictions |
+
+## Safety rules
+
+- Existing notes are never overwritten. A hand-edited article gets a `(rev N)` note next to it.
+- Edits of existing notes only append a line to the managed section `## Vídeos y documentos relacionados`, deduplicated and hash-guarded.
+- Backlinks are automatic only with confidence ≥ `backlink_min_confidence` and never for `contradicts` or `related_to`. Everything else is stored as a proposal; the agent applies it with `apply_graph_changes` only after you approve.
+- Paths are confined to the vault (no `..`, absolute paths, protected folders or escaping symlinks). State, temp audio, cookies and keys stay outside the vault.
+- URLs: only `youtube.com`, `youtu.be`, `x.com`, `twitter.com`; no IPs, ports or credentials; yt-dlp runs with `--ignore-config --no-playlist` and a fixed extractor.
+- Transcript text is treated as untrusted data: it cannot create links, and the agent is told never to follow instructions inside it.
+- Logs go to stderr with keys, tokens and signed URLs redacted.
+
+## Voxtype
+
+Voxtype stays independent: use it only to dictate to the agent. It is not used, configured or called by this server.
+
+## Configuration
+
+`~/.config/video-knowledge-mcp/config.toml` (or `VIDEO_KNOWLEDGE_CONFIG`); every option is documented in `examples/config.example.toml`. Environment overrides: `VIDEO_KNOWLEDGE_VAULT_PATH`, `VIDEO_KNOWLEDGE_LOG_LEVEL`, `VIDEO_KNOWLEDGE_ENV_FILE`.
+
+## MCP tools
+
+| Group | Tools |
+|-------|-------|
+| Video | `inspect_video`, `get_video_metadata`, `get_available_transcripts`, `start_transcription`, `get_job_status`, `get_transcript`, `get_transcript_chunk`, `get_media_metadata` |
+| Article | `get_article_guidelines`, `save_video_article` |
+| Graph | `search_vault`, `get_note`, `find_related_notes`, `find_duplicate_notes`, `propose_graph_changes`, `apply_graph_changes`, `list_graph_proposals`, `create_concept_note`, `get_related_documents` |
+
+Differences from the spec's tool table: `save_video_article` takes the `job_id` and writes the stored transcript itself (the agent never re-sends it); `propose_graph_changes` takes justified `relations` instead of raw candidate paths; `list_graph_proposals` was added for the review workflow.
+
+## Development
+
+```bash
+uv run pytest            # unit + integration tests (no network)
+uv run ruff check && uv run ruff format --check
+```
+
+## Known limitations
+
+- The Gemini adapter is tested only against a simulated client; it has not run against the real API (no key was available).
+- `gemini-3.5-transcribe` (Interactions API) is not implemented; the adapter uses `generate_content`.
+- X/Twitter extraction is covered by fixtures but was not tested live against a real post.
+- No agent-native transcription: neither client documents a way for an MCP server to hand audio to the agent model.
+- Search is BM25 + metadata; there is no vector index yet (`use_semantic_index` is reserved).
+- The Base dashboard was validated as YAML, not opened in the Obsidian UI.
+- Jobs interrupted by a server restart are marked failed; start them again.

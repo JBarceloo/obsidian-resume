@@ -108,10 +108,25 @@ async def collect_checks(settings: Settings) -> list[Check]:
 
     from .transcription.factory import provider_statuses
 
-    for status in provider_statuses(settings):
+    statuses = provider_statuses(settings)
+    for status in statuses:
         level = "ok" if status.available else ("warn" if status.optional else "fail")
         add(Check(f"provider:{status.name}", level, status.detail))
+    audio = [s.name for s in statuses if s.available and s.name in AUDIO_PROVIDERS]
+    add(
+        Check(
+            "audio-transcription",
+            "ok" if audio else "warn",
+            ", ".join(audio)
+            if audio
+            else "no audio provider available: only videos with captions can be processed "
+            "(set GEMINI_API_KEY or enable [providers.whisper_cpp])",
+        )
+    )
     return checks
+
+
+AUDIO_PROVIDERS = ("gemini", "whisper_cpp")
 
 
 def _is_within(path: Path, root: Path) -> bool:

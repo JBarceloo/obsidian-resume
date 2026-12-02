@@ -25,6 +25,14 @@ from .errors import ErrorCode, Stage, VideoKnowledgeError
 
 APP_DIR_NAME = "video-knowledge-mcp"
 
+
+def _expand_binary(value: object) -> object:
+    """Expand ``~`` and variables in binary paths; bare names stay PATH lookups."""
+    if isinstance(value, str) and ("/" in value or value.startswith("~")):
+        return os.path.expanduser(os.path.expandvars(value.strip()))
+    return value
+
+
 TranscriptionStrategy = Literal["auto", "captions", "provider", "local"]
 ProviderName = Literal["gemini", "whisper_cpp"]
 CookieBrowser = Literal["none", "firefox", "chromium", "chrome", "brave"]
@@ -85,6 +93,8 @@ class VaultSettings(_Section):
 
 class ExtractorSettings(_Section):
     binary: str = "yt-dlp"
+
+    _binary = field_validator("binary", mode="before")(_expand_binary)
     allowed_domains: list[str] = Field(
         default_factory=lambda: ["youtube.com", "youtu.be", "x.com", "twitter.com"]
     )
@@ -100,6 +110,8 @@ class ExtractorSettings(_Section):
 class MediaSettings(_Section):
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
+
+    _binaries = field_validator("ffmpeg_binary", "ffprobe_binary", mode="before")(_expand_binary)
 
 
 class TranscriptionSettings(_Section):
@@ -135,6 +147,8 @@ class WhisperCppSettings(_Section):
     threads: int = Field(default=0, ge=0, description="0 means auto (cpu count, max 8)")
     timeout_seconds: int = Field(default=3600, ge=60)
 
+    _binary = field_validator("binary", mode="before")(_expand_binary)
+
     @field_validator("model", mode="before")
     @classmethod
     def _expand(cls, value: object) -> object:
@@ -160,6 +174,7 @@ class KnowledgeSettings(_Section):
     # review. Relations below it (and every `contradicts`) become proposals.
     backlink_min_confidence: float = Field(default=0.8, ge=0, le=1)
     duplicate_similarity_threshold: float = Field(default=0.86, ge=0.5, le=1)
+    # Reserved for an optional local vector index (SPEC §8.7, later phase); not implemented.
     use_semantic_index: bool = False
     managed_section_heading: str = "Vídeos y documentos relacionados"
 

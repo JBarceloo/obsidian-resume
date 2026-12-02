@@ -10,6 +10,13 @@ import yaml
 _DELIMITER = "---"
 
 
+class _NoAliasDumper(yaml.SafeDumper):
+    """Safe dumper that never emits anchors/aliases (Obsidian does not resolve them)."""
+
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
+
+
 class FrontmatterError(ValueError):
     pass
 
@@ -43,8 +50,13 @@ def split(text: str) -> tuple[dict[str, Any], str, bool]:
 def dump(properties: dict[str, Any]) -> str:
     """Serialize properties as an Obsidian frontmatter block (with delimiters)."""
     clean = {k: v for k, v in properties.items() if v is not None and v != [] and v != ""}
-    body = yaml.safe_dump(
-        clean, allow_unicode=True, sort_keys=False, default_flow_style=False, width=4096
+    body = yaml.dump(
+        clean,
+        Dumper=_NoAliasDumper,
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+        width=4096,
     )
     return f"{_DELIMITER}\n{body}{_DELIMITER}\n"
 

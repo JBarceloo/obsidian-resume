@@ -1,0 +1,65 @@
+# video-knowledge-mcp configuration
+# Copy to ~/.config/video-knowledge-mcp/config.toml (or point VIDEO_KNOWLEDGE_CONFIG at it).
+# Secrets never go here: API keys are read from the environment or from
+# ~/.config/video-knowledge-mcp/.env (chmod 600).
+
+[app]
+log_level = "INFO"                 # logs go to stderr only, secrets are redacted
+max_job_concurrency = 1
+max_video_duration_minutes = 240
+max_download_size_mb = 1500
+job_timeout_seconds = 1800
+
+[vault]
+path = "~/Documentos/Obsidian Vault"   # or VIDEO_KNOWLEDGE_VAULT_PATH
+articles_dir = "01 - Sources/Video Articles"
+transcripts_dir = "01 - Sources/Transcripts"
+knowledge_dir = "02 - Knowledge"
+default_concept_folder = "General"
+dashboards_dir = "05 - Dashboards"
+create_concept_notes = true            # false: concept notes are only proposed
+excluded_folders = [".obsidian", ".trash", ".git"]
+
+[extractor]
+binary = "yt-dlp"
+allowed_domains = ["youtube.com", "youtu.be", "x.com", "twitter.com"]
+cookies_from_browser = "none"          # e.g. "firefox"; only for content you can access
+subtitle_languages = ["es", "en", "und"]
+js_runtimes = ["node"]                 # yt-dlp needs a JS runtime for YouTube
+
+[transcription]
+strategy = "auto"          # auto | captions | provider | local
+provider = "gemini"        # used by auto/provider when no usable captions exist
+prefer_captions = true
+fallback_to_local = true   # fall back to whisper.cpp if the provider fails
+allow_translated_captions = false
+
+[providers.gemini]
+enabled = true
+model = "gemini-4-hydrogen"
+api_key_env = "GEMINI_API_KEY"
+youtube_url_input = true   # public YouTube videos are sent by URL (no download)
+chunk_seconds = 900
+
+[providers.whisper_cpp]
+enabled = false
+binary = "~/src/whisper.cpp/build/bin/whisper-cli"
+model = "~/src/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin"
+backend = "auto"           # auto | vulkan | cpu
+language = "auto"
+
+[knowledge]
+max_related_candidates = 12
+link_threshold = 0.72                  # below: relation is proposed, not linked
+backlink_min_confidence = 0.8          # below: backlink into an existing note is proposed
+create_concept_note_threshold = 0.82
+duplicate_similarity_threshold = 0.86
+require_approval_for_existing_note_edits = false
+managed_section_heading = "Vídeos y documentos relacionados"
+
+[storage]
+# Must stay outside the vault (doctor checks it).
+state_db = "~/.local/share/video-knowledge-mcp/state.db"
+temp_dir = "~/.cache/video-knowledge-mcp"
+keep_audio_days = 0
+keep_failed_jobs_days = 7

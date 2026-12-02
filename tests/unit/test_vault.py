@@ -320,3 +320,27 @@ def test_set_scalar_is_a_minimal_edit() -> None:
     assert frontmatter.set_scalar("no frontmatter\n", "title", "x") is None
     with pytest.raises(ValueError):
         frontmatter.set_scalar(text, "bad key", "x")
+
+
+def test_dashboard_is_created_once(settings, vault: Path) -> None:
+    import yaml
+
+    from video_knowledge_mcp.vault.dashboard import ensure_dashboard
+
+    rel = ensure_dashboard(settings)
+    assert rel == "05 - Dashboards/Video Library.base"
+    data = yaml.safe_load((vault / rel).read_text(encoding="utf-8"))
+    names = [v["name"] for v in data["views"]]
+    assert "Pendientes de revisión" in names and "Posibles contradicciones" in names
+    (vault / rel).write_text("custom\n", encoding="utf-8")
+    assert ensure_dashboard(settings) is None
+    assert (vault / rel).read_text(encoding="utf-8") == "custom\n"
+
+
+def test_frontmatter_never_emits_yaml_aliases() -> None:
+    from datetime import date
+
+    today = date(2026, 12, 2)
+    text = frontmatter.dump({"created_at": today, "updated_at": today, "a": ["x"], "b": ["x"]})
+    assert "&" not in text and "*" not in text
+    assert "created_at: 2026-12-02\nupdated_at: 2026-12-02\n" in text
