@@ -120,19 +120,25 @@ class RejectedRelation(BaseModel):
     reason: str
 
 
+def _one_line(text: str | None) -> str:
+    """Agent text rendered inside a list item: one line, no link or comment syntax."""
+    flat = " ".join((text or "").split())
+    return flat.replace("[[", "\\[\\[").replace("]]", "\\]\\]").replace("%%", "\\%\\%")
+
+
 def render_relation_line(relation: ResolvedRelation) -> str:
     """Line for the article's '## Relaciones con mi conocimiento' section."""
-    line = f"- {relation.target_link} — `{relation.type}`: {relation.justification.strip()}"
+    line = f"- {relation.target_link} — `{relation.type}`: {_one_line(relation.justification)}"
     if relation.type == "contradicts":
         line += (
-            f" Afirmación de la nota: «{relation.target_claim}». "
-            f"Afirmación del vídeo: «{relation.source_claim}». "
+            f" Afirmación de la nota: «{_one_line(relation.target_claim)}». "
+            f"Afirmación del vídeo: «{_one_line(relation.source_claim)}». "
             f"Tipo de discrepancia: {relation.contradiction_kind}."
         )
-    line += f" Evidencia: {relation.evidence.strip()}"
+    line += f" Evidencia: {_one_line(relation.evidence)}"
     return line
 
 
 def render_backlink_line(article_link: str, relation: ResolvedRelation) -> str:
     """Line appended to an existing note's managed section."""
-    return f"- {article_link} — `{relation.type}`: {relation.justification.strip()}"
+    return f"- {article_link} — `{relation.type}`: {_one_line(relation.justification)}"

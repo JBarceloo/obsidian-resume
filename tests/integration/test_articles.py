@@ -273,8 +273,24 @@ async def test_relation_validation(app: AppContainer, vault: Path) -> None:
     props, body, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
     assert "supports" not in props  # pending relations are not graph links
     assert props["review_status"] == "pending"
-    assert "> [!question] Relaciones propuestas pendientes de revisión" in body
-    assert "> - `02 - Knowledge/AI/Agent Memory` — `supports`" in body
+    assert "`supports`" not in body
+    # The weak relation is a proposal (article line + backlink), nothing written for it.
+    assert outcome.proposal is not None
+    assert [(c.kind, c.relation_type) for c in outcome.proposal.changes] == [
+        ("relation", "supports"),
+        ("backlink", "supports"),
+    ]
+    assert all("link threshold" in c.reason for c in outcome.proposal.changes)
+    # The confident `extends` relation got its backlink in the managed section.
+    assert [(c.note_path, c.status) for c in outcome.applied_backlinks] == [
+        ("02 - Knowledge/AI/Agent Memory.md", "applied")
+    ]
+    concept = (vault / "02 - Knowledge/AI/Agent Memory.md").read_text(encoding="utf-8")
+    assert concept.endswith(
+        "## Vídeos y documentos relacionados\n\n- [[2026-11-30 - Memoria de agentes episódica "
+        "y semántica]] — `extends`: El vídeo amplía la nota con la distinción entre memoria "
+        "episódica y memoria semántica.\n"
+    )
 
 
 async def test_contradiction_with_claims_is_accepted(app: AppContainer, vault: Path) -> None:

@@ -21,6 +21,13 @@ from . import PIPELINE_VERSION
 from .errors import ErrorCode, Stage, VideoKnowledgeError, input_error
 from .jobs.manager import JobManager
 from .jobs.repository import JobRecord
+from .knowledge.graph import (
+    RELATIONS_HEADING,
+    GraphChange,
+    GraphService,
+    Proposal,
+    new_proposal_id,
+)
 from .knowledge.index import VaultIndex, fold
 from .knowledge.relations import (
     RejectedRelation,
@@ -39,7 +46,6 @@ from .vault.paths import safe_filename
 
 logger = logging.getLogger(__name__)
 
-RELATIONS_HEADING = "Relaciones con mi conocimiento"
 SOURCE_HEADING = "Fuente"
 SaveStatus = Literal["created", "exists", "updated", "revision_created"]
 _TAG_INVALID = re.compile(r"[^\w/-]+", re.UNICODE)
@@ -58,6 +64,7 @@ class ArticleDraft:
     language: str = "es"
     tags: list[str] = field(default_factory=list)
     update_existing: bool = False
+    backlinks: bool = True
 
 
 @dataclass
@@ -70,6 +77,8 @@ class SaveOutcome:
     linked_relations: list[ResolvedRelation] = field(default_factory=list)
     pending_relations: list[ResolvedRelation] = field(default_factory=list)
     rejected_relations: list[RejectedRelation] = field(default_factory=list)
+    applied_backlinks: list[GraphChange] = field(default_factory=list)
+    proposal: Proposal | None = None
     unresolved_links: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -83,12 +92,19 @@ class _ArticleTarget:
 
 class ArticleService:
     def __init__(
-        self, settings: Settings, vault: FilesystemVault, index: VaultIndex, jobs: JobManager
+        self,
+        settings: Settings,
+        vault: FilesystemVault,
+        index: VaultIndex,
+        jobs: JobManager,
+        graph: GraphService,
     ) -> None:
         self._settings = settings
         self._vault = vault
         self._index = index
         self._jobs = jobs
+        self._graph = graph
+        graph.on_note_changed(self.track_rewrite)
 
     # ----------------------------------------------------------- lookups
     def find_existing(self, platform: str, video_id: str) -> dict[str, str] | None:
@@ -139,10 +155,13 @@ class ArticleService:
         if existing and not draft.update_existing:
             return self._already_saved(record, existing)
 
-        resolved, rejected = self.resolve_relations(draft.relations)
+        resolved, rejected = self._graph.resolve_relations(draft.relations)
         threshold = self._settings.knowledge.link_threshold
         linked = [r for r in resolved if r.confidence >= threshold]
         pending = [r for r in resolved if r.confidence < threshold]
+        needs_review = bool(pending) or (
+            draft.backlinks and any(self._graph.backlink_policy(r) for r in linked)
+        )
         unresolved = [
             t for t in dict.fromkeys(extract_wikilinks(body)) if not self._index.resolve(t)
         ]
@@ -160,7 +179,7 @@ class ArticleService:
             body,
             linked,
             transcript_link=transcript_link,
-            pending_relations=pending,
+            review_pending=needs_review,
         )
         try:
             article_path = await self._write_article(target, content)
@@ -188,6 +207,13 @@ class ArticleService:
             )
         self._index.refresh()
         self._complete(record, article_path, transcript_path, sha256_text(content))
+        applied, proposal = await self._graph.link_article(
+            article_path,
+            linked,
+            pending,
+            backlinks=draft.backlinks,
+            proposal_id=new_proposal_id(),
+        )
         return SaveOutcome(
             status=status,
             article_path=article_path,
@@ -197,6 +223,8 @@ class ArticleService:
             linked_relations=linked,
             pending_relations=pending,
             rejected_relations=rejected,
+            applied_backlinks=applied,
+            proposal=proposal,
             unresolved_links=unresolved,
             warnings=warnings,
         )
@@ -256,45 +284,22 @@ class ArticleService:
             )
         return body + "\n"
 
-    def resolve_relations(
-        self, relations: list[RelationInput]
-    ) -> tuple[list[ResolvedRelation], list[RejectedRelation]]:
-        """Validate agent relations against the vault; never guess a target."""
-        self._index.refresh()
-        accepted: list[ResolvedRelation] = []
-        rejected: list[RejectedRelation] = []
-        seen: set[tuple[str, str]] = set()
-        for relation in relations:
-            problems = relation.problems()
-            matches = self._index.resolve(relation.target)
-            if not matches:
-                problems.append("target note not found in the vault (use search_vault)")
-            elif len(matches) > 1:
-                problems.append(
-                    "ambiguous target, matches: " + ", ".join(m.path for m in matches[:5])
-                )
-            elif matches[0].note_type == "video-transcript":
-                problems.append("relations must point to notes, not transcripts")
-            if problems:
-                rejected.append(
-                    RejectedRelation(
-                        target=relation.target, type=relation.type, reason="; ".join(problems)
-                    )
-                )
-                continue
-            target = matches[0]
-            if (target.path, relation.type) in seen:
-                continue
-            seen.add((target.path, relation.type))
-            display = target.title if fold(target.title) != fold(target.stem) else None
-            accepted.append(
-                ResolvedRelation(
-                    target_path=target.path,
-                    target_link=self._index.link_for(target.path, display),
-                    **relation.model_dump(exclude={"target"}),
-                )
-            )
-        return accepted, rejected
+    def track_rewrite(self, path: str, old_sha: str, new_sha: str) -> None:
+        """Keep the recorded hash in sync when the server itself edits an article.
+
+        Without this, a backlink or review-status edit made by the server would
+        make the next update look like a manual edit and create a revision.
+        """
+        record = self._index.get(path)
+        if record is None or record.note_type != "video-article":
+            return
+        platform = str(record.properties.get("source_platform") or "")
+        video_id = str(record.properties.get("source_id") or "")
+        for job in self._jobs.jobs_for_source(platform, video_id):
+            result = dict(job.result or {})
+            if result.get("article_path") == path and result.get("article_sha256") == old_sha:
+                result["article_sha256"] = new_sha
+                self._jobs.record_result(job.job_id, result)
 
     # ------------------------------------------------------------ paths
     def _plan(
@@ -402,13 +407,11 @@ class ArticleService:
         relations: list[ResolvedRelation],
         *,
         transcript_link: str,
-        pending_relations: list[ResolvedRelation] | None = None,
+        review_pending: bool = False,
     ) -> str:
-        pending = pending_relations or []
         typed: dict[str, list[str]] = {}
         for relation in relations:
             typed.setdefault(relation.type, []).append(relation.target_link)
-        all_relations = [*relations, *pending]
         properties: dict[str, Any] = {
             "type": "video-article",
             "title": draft.title,
@@ -435,25 +438,14 @@ class ArticleService:
             "transcript": transcript_link,
             "tags": _tags(["media/video", f"source/{metadata.platform}", *draft.tags]),
             "status": "processed",
-            "review_status": "pending" if pending else "none",
-            "has_contradictions": any(r.type == "contradicts" for r in all_relations) or None,
+            "review_status": "pending" if review_pending else "none",
+            "has_contradictions": any(r.type == "contradicts" for r in relations) or None,
             "pipeline_version": PIPELINE_VERSION,
         }
         parts = [frontmatter.dump(properties), f"\n# {draft.title}\n\n", body.strip(), "\n"]
-        if relations or pending:
-            parts.append(f"\n## {RELATIONS_HEADING}\n\n")
         if relations:
+            parts.append(f"\n## {RELATIONS_HEADING}\n\n")
             parts.append("\n".join(render_relation_line(r) for r in relations) + "\n")
-        if pending:
-            # Plain paths, not links: unconfirmed relations must not enter the graph.
-            parts.append(
-                ("\n" if relations else "")
-                + "> [!question] Relaciones propuestas pendientes de revisión\n"
-                + "".join(
-                    f"> {render_relation_line(_unlinked(r))} (confianza {r.confidence:.2f})\n"
-                    for r in pending
-                )
-            )
         parts.append(f"\n## {SOURCE_HEADING}\n\n")
         parts.append(_source_section(metadata, transcript, transcript_link))
         return "".join(parts)
@@ -534,12 +526,6 @@ def _tags(values: list[str]) -> list[str]:
         if tag and not tag.isdigit():
             tags.append(tag.lower())
     return list(dict.fromkeys(tags))
-
-
-def _unlinked(relation: ResolvedRelation) -> ResolvedRelation:
-    return relation.model_copy(
-        update={"target_link": f"`{relation.target_path.removesuffix('.md')}`"}
-    )
 
 
 def _neutralize(text: str) -> str:

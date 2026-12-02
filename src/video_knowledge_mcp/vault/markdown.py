@@ -51,11 +51,14 @@ def _newline(text: str) -> str:
     return "\r\n" if "\r\n" in text else "\n"
 
 
-def insert_in_section(text: str, heading: str, line: str, *, dedupe_target: str) -> str | None:
+def insert_in_section(
+    text: str, heading: str, line: str, *, dedupe_target: str, dedupe_marker: str | None = None
+) -> str | None:
     """Append ``line`` to the ``## heading`` section, creating it at the end if absent.
 
-    Returns ``None`` (no change needed) when the section already links to
-    ``dedupe_target``. Nothing outside the managed section is modified.
+    Returns ``None`` (no change needed) when a line of the section already links
+    to ``dedupe_target`` (and contains ``dedupe_marker``, when given, e.g. the
+    relation type). Nothing outside the managed section is modified.
     """
     nl = _newline(text)
     lines = text.split(nl)
@@ -89,6 +92,8 @@ def insert_in_section(text: str, heading: str, line: str, *, dedupe_target: str)
     section = lines[start + 1 : end]
     wanted = dedupe_target.removesuffix(".md").casefold()
     for existing in section:
+        if dedupe_marker and dedupe_marker not in existing:
+            continue
         for target in extract_wikilinks(existing):
             if target.casefold() == wanted or target.casefold().endswith("/" + wanted):
                 return None

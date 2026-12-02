@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import yaml
@@ -59,3 +60,32 @@ def as_list(value: Any) -> list[str]:
         return [str(v) for v in value if v is not None and str(v).strip()]
     text = str(value).strip()
     return [text] if text else []
+
+
+def set_scalar(text: str, key: str, value: str) -> str | None:
+    """Replace one existing single-line ``key: value`` in the frontmatter block.
+
+    Minimal, non-destructive edit: the rest of the note (including the YAML
+    formatting the user chose) is untouched. Returns ``None`` when the note has
+    no frontmatter or the key is absent or not a plain scalar line.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", key) or "\n" in value:
+        raise ValueError("invalid frontmatter key or value")
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != _DELIMITER:
+        return None
+    pattern = re.compile(rf"^{re.escape(key)}:[ \t]*(\S.*)?$")
+    for index in range(1, len(lines)):
+        stripped = lines[index].rstrip("\r\n")
+        if stripped in (_DELIMITER, "..."):
+            return None
+        match = pattern.match(stripped)
+        if match:
+            following = lines[index + 1].rstrip("\r\n") if index + 1 < len(lines) else ""
+            if match.group(1) is None and following.startswith((" ", "-")):
+                return None  # block value (list/mapping): not a scalar
+            ending = lines[index][len(stripped) :]
+            rendered = yaml.safe_dump({key: value}, allow_unicode=True, width=4096).strip()
+            lines[index] = rendered + ending
+            return "".join(lines)
+    return None

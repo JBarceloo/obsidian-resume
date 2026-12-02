@@ -204,6 +204,10 @@ class JobManager:
         result, text_hash = stored
         return record, result, text_hash
 
+    def record_result(self, job_id: str, result: dict[str, object]) -> JobRecord:
+        """Replace the job's result payload without changing its status."""
+        return self._repo.update_job(job_id, result=result)
+
     def mark(self, job_id: str, status: JobStatus, **fields: object) -> JobRecord:
         record = self._repo.update_job(job_id, status=status, **fields)
         self._notify(job_id)

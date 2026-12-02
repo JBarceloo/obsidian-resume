@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..articles import ArticleDraft
 from ..guidelines import article_guidelines
+from ..knowledge.graph import Proposal
 from ..knowledge.relations import RejectedRelation, RelationInput, ResolvedRelation
 from .common import container, tool_errors
 
@@ -36,10 +37,15 @@ class SaveArticleResult(BaseModel):
     linked_relations: list[RelationSummary] = Field(default_factory=list)
     pending_relations: list[RelationSummary] = Field(
         default_factory=list,
-        description="Relations below the link threshold: listed in the article for review, "
-        "not linked.",
+        description="Relations below the link threshold: not linked, stored in the proposal.",
     )
     rejected_relations: list[RejectedRelation] = Field(default_factory=list)
+    backlinks_added: list[str] = Field(
+        default_factory=list, description="Existing notes that received a backlink."
+    )
+    proposal: Proposal | None = Field(
+        default=None, description="Changes that need the user's review (nothing written yet)."
+    )
     unresolved_links: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     next_step: str
@@ -121,6 +127,13 @@ def register(mcp: MCPServer) -> None:
             bool,
             Field(description="Only when the user explicitly asked to update the article."),
         ] = False,
+        backlinks: Annotated[
+            bool,
+            Field(
+                description="Append backlinks to related notes when confidence is high (others "
+                "become a proposal)."
+            ),
+        ] = True,
     ) -> SaveArticleResult:
         app = container(ctx)
         outcome = await app.articles.save(
@@ -136,10 +149,17 @@ def register(mcp: MCPServer) -> None:
                 language=language,
                 tags=tags,
                 update_existing=update_existing,
+                backlinks=backlinks,
             )
         )
         if outcome.status == "exists":
             next_step = "Report the existing article path to the user; nothing was written."
+        elif outcome.proposal:
+            next_step = (
+                "Report the paths and show the pending proposal to the user; apply it with "
+                f"apply_graph_changes(proposal_id='{outcome.proposal.proposal_id}', "
+                "approved=true) only if they approve."
+            )
         elif outcome.unresolved_links:
             next_step = (
                 "Create concept notes for the unresolved links that deserve one "
@@ -155,6 +175,10 @@ def register(mcp: MCPServer) -> None:
             linked_relations=[RelationSummary.of(r) for r in outcome.linked_relations],
             pending_relations=[RelationSummary.of(r) for r in outcome.pending_relations],
             rejected_relations=outcome.rejected_relations,
+            backlinks_added=[
+                c.note_path for c in outcome.applied_backlinks if c.status == "applied"
+            ],
+            proposal=outcome.proposal,
             unresolved_links=outcome.unresolved_links,
             warnings=outcome.warnings,
             next_step=next_step,

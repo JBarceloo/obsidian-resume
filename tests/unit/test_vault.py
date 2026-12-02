@@ -157,6 +157,23 @@ def test_insert_in_section_creates_appends_and_dedupes() -> None:
     assert (
         insert_in_section(second, heading, "- [[Video A]] again", dedupe_target="Video A") is None
     )
+    typed = insert_in_section(
+        second,
+        heading,
+        "- [[Video A]] — `contradicts`",
+        dedupe_target="Video A",
+        dedupe_marker="`contradicts`",
+    )
+    assert typed is not None
+    assert typed.endswith("- [[Video A]] — `contradicts`\n")
+    repeated = insert_in_section(
+        typed,
+        heading,
+        "- [[Video A]] — `extends` x",
+        dedupe_target="Video A",
+        dedupe_marker="`extends`",
+    )
+    assert repeated is None
 
 
 def test_insert_in_section_keeps_following_sections_and_crlf() -> None:
@@ -291,3 +308,15 @@ def test_index_refresh_is_incremental(fs: FilesystemVault, vault: Path) -> None:
 def test_fold() -> None:
     assert fold("  Memoria  de AGENTES ") == fold("memoria de agentes")
     assert fold("Árbol") == "arbol"
+
+
+def test_set_scalar_is_a_minimal_edit() -> None:
+    text = "---\r\ntitle: X\r\nreview_status: pending\r\ntags:\r\n  - a\r\n---\r\nbody\r\n"
+    assert frontmatter.set_scalar(text, "review_status", "reviewed") == text.replace(
+        "pending", "reviewed"
+    )
+    assert frontmatter.set_scalar(text, "tags", "x") is None  # block value
+    assert frontmatter.set_scalar(text, "missing", "x") is None
+    assert frontmatter.set_scalar("no frontmatter\n", "title", "x") is None
+    with pytest.raises(ValueError):
+        frontmatter.set_scalar(text, "bad key", "x")
