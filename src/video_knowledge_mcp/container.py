@@ -13,6 +13,7 @@ from .knowledge.concepts import ConceptService
 from .knowledge.graph import GraphService
 from .knowledge.index import VaultIndex
 from .knowledge.search import SearchEngine
+from .knowledge.topics import TopicService
 from .settings import Settings
 from .transcription.factory import ProviderRegistry, build_registry
 from .vault.filesystem import FilesystemVault
@@ -56,12 +57,20 @@ class AppContainer:
         return SearchEngine(self.index)
 
     @cached_property
+    def topics(self) -> TopicService:
+        return TopicService(self.settings, self.vault, self.index, self.search)
+
+    @cached_property
     def articles(self) -> ArticleService:
-        return ArticleService(self.settings, self.vault, self.index, self.jobs, self.graph)
+        return ArticleService(
+            self.settings, self.vault, self.index, self.jobs, self.graph, self.topics
+        )
 
     @cached_property
     def concepts(self) -> ConceptService:
-        return ConceptService(self.settings, self.vault, self.index, self.search, self.graph)
+        return ConceptService(
+            self.settings, self.vault, self.index, self.search, self.graph, self.topics
+        )
 
     async def find_existing_article(self, platform: str, video_id: str) -> dict[str, str] | None:
         """Paths of an article already saved for this video, or None (also without a vault)."""

@@ -21,6 +21,7 @@ from ..vault.paths import safe_filename
 from .graph import GraphService, Proposal
 from .index import VaultIndex, fold
 from .search import DuplicateCandidate, SearchEngine
+from .topics import TopicService
 
 _MIN_CONTENT_CHARS = 150
 
@@ -45,6 +46,7 @@ class ConceptOutcome:
     duplicates: list[DuplicateCandidate] = field(default_factory=list)
     proposal: Proposal | None = None
     reason: str | None = None
+    created_topics: list[str] = field(default_factory=list)
 
 
 class ConceptService:
@@ -55,12 +57,14 @@ class ConceptService:
         index: VaultIndex,
         search: SearchEngine,
         graph: GraphService,
+        topics: TopicService,
     ) -> None:
         self._settings = settings
         self._vault = vault
         self._index = index
         self._search = search
         self._graph = graph
+        self._topics = topics
 
     async def create(self, draft: ConceptDraft) -> ConceptOutcome:
         title = " ".join(draft.title.split())
@@ -92,7 +96,6 @@ class ConceptService:
                 details={"paths": paths},
             )
 
-        content = self.render(title, body, draft, sources, related)
         reason = None
         if not self._settings.vault.create_concept_notes:
             reason = "automatic concept-note creation is disabled ([vault].create_concept_notes)"
@@ -105,6 +108,9 @@ class ConceptService:
                 f"confidence {draft.confidence:.2f} is below the concept-note threshold "
                 f"{self._settings.knowledge.create_concept_note_threshold:.2f}"
             )
+        topic = self._topics.folder_topic(path)
+        topics = await self._topics.resolve([topic] if topic else [], create=reason is None)
+        content = self.render(title, body, draft, sources, related, topics.values)
         if reason:
             proposal = self._graph.propose_note(path, content, reason=reason, title=title)
             return ConceptOutcome(
@@ -117,7 +123,12 @@ class ConceptService:
             )
         created = await self._vault.create_note(path, content)
         self._index.refresh()
-        return ConceptOutcome(status="created", path=created, link=self._index.link_for(created))
+        return ConceptOutcome(
+            status="created",
+            path=created,
+            link=self._index.link_for(created),
+            created_topics=topics.created,
+        )
 
     # -------------------------------------------------------------- helpers
     def _clean_content(self, content: str, title: str) -> str:
@@ -169,6 +180,7 @@ class ConceptService:
         draft: ConceptDraft,
         sources: list[str],
         related: list[str],
+        topics: list[str] | None = None,
     ) -> str:
         today = date.today()
         source_links = [self._index.link_for(p) for p in sources]
@@ -180,6 +192,7 @@ class ConceptService:
             "tags": list(
                 dict.fromkeys(["knowledge/concept", *(t.lstrip("#") for t in draft.tags)])
             ),
+            "topics": topics or None,
             "related_notes": related_links,
             "sources": source_links,
             "created_at": today,

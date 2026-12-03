@@ -17,7 +17,9 @@ _K1 = 1.4
 _B = 0.75
 _SNIPPET_RADIUS = 110
 # Notes that are never relation candidates: raw transcripts are evidence, not knowledge.
-_NON_CANDIDATE_TYPES = {"video-transcript"}
+# Evidence and navigation notes are never "related knowledge"; hubs still count as duplicates.
+_NON_CANDIDATE_TYPES = {"video-transcript", "topic"}
+_NON_DUPLICATE_TYPES = {"video-transcript"}
 
 
 @dataclass
@@ -128,6 +130,7 @@ class SearchEngine:
         concepts: list[str],
         limit: int,
         exclude_paths: set[str] | None = None,
+        topics: list[str] | None = None,
     ) -> tuple[list[SearchHit], dict[str, list[str]]]:
         """Rank notes related to a new document and map each concept to existing notes.
 
@@ -143,6 +146,7 @@ class SearchEngine:
         ]
         concept_keys = {fold(c): c for c in concepts if c.strip()}
         concept_matches: dict[str, list[str]] = {c: [] for c in concept_keys.values()}
+        topic_keys = {fold(_topic_name(t)): _topic_name(t) for t in topics or [] if t.strip()}
         query = " ".join([title, title, summary, *concepts, *concepts])
         terms = tokenize(query)
         bm25 = self._bm25(terms, records)
@@ -166,6 +170,10 @@ class SearchEngine:
             ]
             if mentioned:
                 reasons.append("mentions: " + ", ".join(mentioned[:5]))
+            record_topics = {fold(_topic_name(t)) for t in record.list_property("topics")}
+            same_topic = sorted(topic_keys[k] for k in topic_keys if k in record_topics)
+            if same_topic:
+                reasons.append("same topic: " + ", ".join(same_topic))
             text_score = bm25.get(record.path, 0.0) / top
             matched_terms = sorted({t for t in terms if record.terms.get(t)})
             if text_score >= 0.15 and matched_terms:
@@ -175,12 +183,18 @@ class SearchEngine:
                 + 0.35 * min(1.0, len(exact))
                 + 0.15 * min(1.0, len(shared) / 2)
                 + 0.05 * min(1.0, len(mentioned) / 2)
+                + 0.10 * min(1.0, len(same_topic))
             )
             if not reasons or score < 0.05:
                 continue
             hits.append(SearchHit(record, round(score, 3), reasons, snippet(record.body, terms)))
         hits.sort(key=lambda h: (-h.score, h.record.path))
         return hits[:limit], concept_matches
+
+    def existing_topics(self) -> list[str]:
+        """Titles of the topic hubs in the vault, for the agent to reuse."""
+        self._index.refresh()
+        return sorted({r.title for r in self._index.records() if r.note_type == "topic"}, key=fold)
 
     # ------------------------------------------------------------ duplicates
     def duplicates(
@@ -204,7 +218,7 @@ class SearchEngine:
                 found[candidate.record.path] = candidate
 
         for record in self._index.records():
-            if record.note_type in _NON_CANDIDATE_TYPES:
+            if record.note_type in _NON_DUPLICATE_TYPES:
                 continue
             for name in record.names:
                 key = fold(name)
@@ -276,3 +290,9 @@ def _jaccard(left: set[str], right: set[str]) -> float:
     if not left or not right:
         return 0.0
     return len(left & right) / len(left | right)
+
+
+def _topic_name(value: str) -> str:
+    """Topic name from a property value: ``[[AI]]``, ``[[path/AI|AI]]`` or ``AI``."""
+    text = value.strip().removeprefix("[[").removesuffix("]]").split("|")[0]
+    return text.rsplit("/", 1)[-1].removesuffix(".md").strip()

@@ -41,14 +41,14 @@ Use when the user pastes a youtube.com, youtu.be, x.com or twitter.com video URL
 3. Choose the writer from `writing_profile` (Decision Gates). In Claude Code, delegate steps 4–9 to one subagent with the Agent tool (`subagent_type: "general-purpose"`, `model` per tier, foreground). Its prompt carries: the job id, the URL, the user's request verbatim, "follow the video-knowledge skill steps 4–9", and "pass your exact model id as draft_model". If your client cannot choose a model per subtask, do steps 4–9 yourself.
 4. `get_article_guidelines()`; read the transcript.
 5. Classify the video (`informative`, `tutorial`, `interview`, `talk`, `review`, `news`, `other`) and write the article for a reader with that type's template: ideas over chronology, one timestamp per chapter heading.
-6. `find_related_notes(title, summary, concepts)`; read top candidates with `get_note`.
+6. `find_related_notes(title, summary, concepts, topics)`; reuse its `existing_topics` (1–3 broad sections); read top candidates with `get_note` and relate articles only with a typed, justified relation.
 7. `save_video_article(job_id, title, article_markdown, summary, draft_model, concepts, topics, relations, article_type)`.
-8. Evaluate the key concepts (usually 2–4): `find_duplicate_notes`, then `create_concept_note` with the article path in `source_paths`. If none qualifies, say why.
+8. Evaluate the key concepts (usually 2–4): `find_duplicate_notes`, then `create_concept_note` with the article path in `source_paths` and `folder` set to its topic. If none qualifies, say why.
 9. Return the result (Output Contract) plus the writer model and tier.
 
 ## Output Contract
 
-Reply briefly with: writer model and tier, article path, transcript path, relations and backlinks created, new concept notes, pending proposal ids, incidents. No transcript dump, no process narration.
+Reply briefly with: writer model and tier, article path, transcript path, topics (and hubs created), relations and backlinks created, new concept notes, pending proposal ids, incidents. No transcript dump, no process narration.
 
 ## References
 

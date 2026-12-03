@@ -35,6 +35,7 @@ from .knowledge.relations import (
     ResolvedRelation,
     render_relation_line,
 )
+from .knowledge.topics import TopicService
 from .models import JobStatus, TranscriptResult, VideoMetadata
 from .settings import Settings
 from .transcription.caption_formats import format_timestamp
@@ -83,6 +84,7 @@ class SaveOutcome:
     pending_relations: list[ResolvedRelation] = field(default_factory=list)
     rejected_relations: list[RejectedRelation] = field(default_factory=list)
     applied_backlinks: list[GraphChange] = field(default_factory=list)
+    created_topics: list[str] = field(default_factory=list)
     proposal: Proposal | None = None
     unresolved_links: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -103,12 +105,14 @@ class ArticleService:
         index: VaultIndex,
         jobs: JobManager,
         graph: GraphService,
+        topics: TopicService,
     ) -> None:
         self._settings = settings
         self._vault = vault
         self._index = index
         self._jobs = jobs
         self._graph = graph
+        self._topics = topics
         graph.on_note_changed(self.track_rewrite)
 
     # ----------------------------------------------------------- lookups
@@ -172,6 +176,7 @@ class ArticleService:
         ]
 
         target, transcript_path = self._plan(metadata, draft, existing, record)
+        topics = await self._topics.resolve(draft.topics)
         article_link = wikilink(_stem(target.path))
         transcript_path, transcript_sha = await self._write_transcript(
             transcript_path, metadata, transcript, text_hash, article_link, draft
@@ -185,6 +190,7 @@ class ArticleService:
             linked,
             transcript_link=transcript_link,
             review_pending=needs_review,
+            topics=topics.values,
         )
         try:
             article_path = await self._write_article(target, content)
@@ -199,7 +205,7 @@ class ArticleService:
             "replace": "updated",
             "revision": "revision_created",
         }[target.mode]
-        warnings = []
+        warnings = list(topics.warnings)
         if status == "revision_created" and existing:
             warnings.append(
                 f"{existing['article_path']} was edited by hand, so it was left untouched and "
@@ -232,6 +238,7 @@ class ArticleService:
             proposal=proposal,
             unresolved_links=unresolved,
             warnings=warnings,
+            created_topics=topics.created,
         )
 
     def _already_saved(self, record: JobRecord, existing: dict[str, str]) -> SaveOutcome:
@@ -413,6 +420,7 @@ class ArticleService:
         *,
         transcript_link: str,
         review_pending: bool = False,
+        topics: list[str] | None = None,
     ) -> str:
         typed: dict[str, list[str]] = {}
         for relation in relations:
@@ -437,7 +445,7 @@ class ArticleService:
             "captions_kind": transcript.captions_kind,
             "draft_model": draft.draft_model,
             "summary": draft.summary,
-            "topics": draft.topics,
+            "topics": draft.topics if topics is None else topics,
             "concepts": draft.concepts,
             "related_notes": list(dict.fromkeys(r.target_link for r in relations)),
             **typed,

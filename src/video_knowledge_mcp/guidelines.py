@@ -72,6 +72,21 @@ from the stored metadata; do not write those two sections yourself.
 - Links resolve by file name. If a note's title differs from its file name, link the file
   name: [[file name|title]].
 
+## Topics and the graph (save_video_article.topics)
+The graph has three kinds of edges, from loosest to strongest:
+- Topic: 1-3 broad sections per article (e.g. AI, Software Engineering), passed in
+  `topics`. Each becomes a link to its topic hub, which lists its articles and concepts.
+  Reuse `existing_topics` from find_related_notes; create a new topic only for a genuinely
+  new section. Specific subjects are concepts, not topics.
+- Concept: two articles that link the same concept note are connected through it.
+- Relation: a direct, typed link between two notes (below). It is the only direct
+  article-to-article link.
+
+Between articles: for each candidate article that shares a concept or topic, read it and
+decide whether there is a typed relation (`extends`, `compares_with`, `contradicts`,
+`supports`, `example_of`…). Sharing a topic or a keyword is not a relation: the hub and
+the concept notes already connect them.
+
 ## Relations (save_video_article.relations)
 Each relation needs a semantic justification, concrete evidence from the video (timestamp
 and paraphrase) and a confidence from 0 to 1. Shared keywords are NOT a relation.
@@ -92,7 +107,8 @@ optional. Usually two to four per video qualify: important, reusable beyond this
 with no equivalent note (check find_duplicate_notes) and enough information in the
 sources to define them without inventing. Skip generic terms (well known frameworks) and
 details specific to one person's workflow. Pass the saved article in `source_paths` and
-use this body (the server adds "Relaciones" and "Fuentes"):
+use `folder` to place it in its topic folder (the note then links that topic hub) and
+this body (the server adds "Relaciones" and "Fuentes"):
 
 ## Definición
 ## Cómo funciona

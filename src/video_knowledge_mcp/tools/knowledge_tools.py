@@ -110,6 +110,9 @@ class RelatedResult(BaseModel):
     )
     concepts_without_note: list[str]
     concept_folders: list[str] = Field(description="Existing topic folders for concept notes.")
+    existing_topics: list[str] = Field(
+        default_factory=list, description="Topic hubs in the vault: reuse these names as topics."
+    )
     next_step: str
 
 
@@ -135,6 +138,7 @@ class ConceptResult(BaseModel):
     reason: str | None = None
     proposal_id: str | None = None
     duplicates: list[DuplicateHit] = Field(default_factory=list)
+    created_topics: list[str] = Field(default_factory=list)
     next_step: str
 
 
@@ -238,6 +242,9 @@ def register(mcp: MCPServer) -> None:
         concepts: Annotated[list[ShortText], Field(max_length=30)] = [],  # noqa: B006
         limit: Annotated[int | None, Field(ge=1, le=50)] = None,
         exclude_paths: Annotated[list[PathArg], Field(max_length=20)] = [],  # noqa: B006
+        topics: Annotated[
+            list[ShortText], Field(max_length=5, description="Planned topics (sections).")
+        ] = [],  # noqa: B006
     ) -> RelatedResult:
         app = container(ctx)
         hits, concept_notes = app.search.related(
@@ -246,6 +253,7 @@ def register(mcp: MCPServer) -> None:
             concepts=concepts,
             limit=limit or app.settings.knowledge.max_related_candidates,
             exclude_paths=set(exclude_paths),
+            topics=topics,
         )
         missing = [c for c, paths in concept_notes.items() if not paths]
         return RelatedResult(
@@ -253,6 +261,7 @@ def register(mcp: MCPServer) -> None:
             concept_notes=concept_notes,
             concepts_without_note=missing,
             concept_folders=app.index.folders_under(app.settings.vault.knowledge_dir),
+            existing_topics=app.search.existing_topics(),
             next_step=(
                 "Read the strongest candidates with get_note, then pass justified relations to "
                 "save_video_article. Consider create_concept_note only for important, reusable "
@@ -440,6 +449,7 @@ def register(mcp: MCPServer) -> None:
             reason=outcome.reason,
             proposal_id=outcome.proposal.proposal_id if outcome.proposal else None,
             duplicates=[DuplicateHit.of(d) for d in outcome.duplicates],
+            created_topics=outcome.created_topics,
             next_step=next_step,
         )
 

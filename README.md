@@ -57,8 +57,21 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 |------|----------|----------|
 | Article | `01 - Sources/Video Articles/YYYY-MM-DD - Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
 | Transcript | `01 - Sources/Transcripts/YYYY-MM-DD - Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
-| Concept | `02 - Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded |
+| Topic hub | `02 - Knowledge/<Topic>/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
+| Concept | `02 - Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links its topic hub |
 | Dashboard | `05 - Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
+
+## The graph
+
+Three kinds of links connect notes, from loosest to strongest:
+
+1. **Topic**: the `topics` property of articles and concepts links their topic hubs, so the graph clusters by section. Topics are reused by name or alias; a similar existing topic blocks a new hub.
+2. **Concept**: articles that link the same concept note are connected through it.
+3. **Relation**: a typed, justified link (`extends`, `compares_with`, `contradicts`…). It is the only direct link between two articles; a shared topic or keyword never creates one.
+
+## Writing model
+
+`get_job_status` returns a `writing_profile` with a recommended tier: `deep` for long transcripts (30,000+ characters), long videos (45+ min) or several labelled speakers; `standard` otherwise. The bundled skill maps `standard` to Claude Sonnet and `deep` to Claude Opus and delegates the writing to a subagent with that model; the server itself never names a provider's model. Clients that cannot choose a model per subtask write the article with their own model.
 
 ## Safety rules
 

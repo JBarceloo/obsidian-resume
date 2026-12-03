@@ -47,6 +47,9 @@ class SaveArticleResult(BaseModel):
         default=None, description="Changes that need the user's review (nothing written yet)."
     )
     unresolved_links: list[str] = Field(default_factory=list)
+    created_topics: list[str] = Field(
+        default_factory=list, description="Topic hubs created for this article."
+    )
     warnings: list[str] = Field(default_factory=list)
     next_step: str
 
@@ -114,7 +117,14 @@ def register(mcp: MCPServer) -> None:
         concepts: Annotated[
             list[ShortText], Field(max_length=30, description="Key concepts of the article.")
         ] = [],  # noqa: B006 - pydantic copies defaults
-        topics: Annotated[list[ShortText], Field(max_length=15)] = [],  # noqa: B006
+        topics: Annotated[
+            list[ShortText],
+            Field(
+                max_length=5,
+                description="1-3 broad sections (e.g. AI). Reuse existing_topics from "
+                "find_related_notes; each becomes a link to its topic hub.",
+            ),
+        ] = [],  # noqa: B006
         tags: Annotated[
             list[ShortText], Field(max_length=15, description="Extra tags (no '#').")
         ] = [],  # noqa: B006
@@ -188,6 +198,7 @@ def register(mcp: MCPServer) -> None:
             ],
             proposal=outcome.proposal,
             unresolved_links=outcome.unresolved_links,
+            created_topics=outcome.created_topics,
             warnings=outcome.warnings,
             next_step=next_step,
         )

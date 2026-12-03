@@ -1,0 +1,159 @@
+"""Topic hubs: sections that group articles and concepts in the graph."""
+
+from pathlib import Path
+
+import pytest
+from mcp.client import Client
+
+from tests.integration.test_articles import _draft, _seed
+from video_knowledge_mcp.container import AppContainer
+from video_knowledge_mcp.knowledge.concepts import ConceptDraft
+from video_knowledge_mcp.server import build_server
+from video_knowledge_mcp.settings import Settings
+from video_knowledge_mcp.vault import frontmatter
+
+DEFINITION = (
+    "## Definición\n\nUna ventana de contexto es la cantidad de texto que un modelo puede "
+    "considerar a la vez. El vídeo explica que limita cuánta conversación recuerda el agente "
+    "y por qué conviene resumir lo antiguo.\n"
+)
+
+
+def _hub(vault: Path, name: str, aliases: list[str] | None = None) -> None:
+    folder = vault / "02 - Knowledge" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    alias_line = f"aliases: [{', '.join(aliases)}]\n" if aliases else ""
+    (folder / f"{name}.md").write_text(
+        f"---\ntype: topic\ntitle: {name}\n{alias_line}---\n# {name}\n", encoding="utf-8"
+    )
+
+
+def _props(vault: Path, rel: str) -> dict:
+    return frontmatter.split((vault / rel).read_text(encoding="utf-8"))[0]
+
+
+@pytest.fixture
+async def app(settings: Settings, vault: Path):
+    _seed(settings)
+    _seed(settings, "job2", video_id="abcdefghijk")
+    container = AppContainer(settings)
+    await container.startup()
+    yield container
+    await container.shutdown()
+
+
+async def test_new_topic_creates_a_hub_and_the_article_links_it(
+    app: AppContainer, vault: Path
+) -> None:
+    outcome = await app.articles.save(_draft(topics=["AI"]))
+    assert _props(vault, outcome.article_path)["topics"] == ["[[AI]]"]
+    assert outcome.created_topics == ["02 - Knowledge/AI/AI.md"]
+    hub = (vault / "02 - Knowledge/AI/AI.md").read_text(encoding="utf-8")
+    props, body, _ = frontmatter.split(hub)
+    assert props["type"] == "topic"
+    assert props["title"] == "AI"
+    assert body.count("```base\n") == 2
+    assert "file.hasLink(this.file)" in body
+    assert 'type == "video-article"' in body and 'type == "concept"' in body
+
+
+async def test_second_article_reuses_the_hub_by_name_or_alias(
+    app: AppContainer, vault: Path
+) -> None:
+    _hub(vault, "Inteligencia artificial", aliases=["IA"])
+    first = await app.articles.save(_draft(topics=["inteligencia artificial"]))
+    second = await app.articles.save(
+        _draft("job2", title="Otro vídeo sobre agentes", topics=["IA"])
+    )
+    for outcome in (first, second):
+        assert _props(vault, outcome.article_path)["topics"] == ["[[Inteligencia artificial]]"]
+        assert outcome.created_topics == []
+    assert len(list((vault / "02 - Knowledge").rglob("*.md"))) == 1
+
+
+async def test_similar_hub_or_non_topic_note_is_not_duplicated(
+    app: AppContainer, vault: Path
+) -> None:
+    _hub(vault, "Agentes de IA")
+    concept = vault / "02 - Knowledge" / "General" / "Radio de impacto.md"
+    concept.parent.mkdir(parents=True)
+    concept.write_text("---\ntype: concept\n---\n# Radio de impacto\n", encoding="utf-8")
+    outcome = await app.articles.save(_draft(topics=["Agentes IA", "Radio de impacto"]))
+    assert _props(vault, outcome.article_path)["topics"] == ["Agentes IA", "Radio de impacto"]
+    assert outcome.created_topics == []
+    assert any("Agentes de IA" in w and "Agentes IA" in w for w in outcome.warnings)
+    assert any("Radio de impacto" in w and "not a topic hub" in w for w in outcome.warnings)
+    assert not (vault / "02 - Knowledge" / "Agentes IA").exists()
+
+
+async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault: Path) -> None:
+    article = await app.articles.save(_draft())
+    created = await app.concepts.create(
+        ConceptDraft(
+            title="Ventana de contexto",
+            content=DEFINITION,
+            source_paths=[article.article_path],
+            folder="AI",
+            confidence=0.9,
+        )
+    )
+    assert _props(vault, created.path)["topics"] == ["[[AI]]"]
+    assert (vault / "02 - Knowledge/AI/AI.md").is_file()
+
+    general = await app.concepts.create(
+        ConceptDraft(
+            title="Contexto largo",
+            content=DEFINITION,
+            source_paths=[article.article_path],
+            confidence=0.9,
+        )
+    )
+    assert "topics" not in _props(vault, general.path)
+    assert not (vault / "02 - Knowledge/General/General.md").exists()
+
+
+async def test_proposed_concept_does_not_create_a_hub(app: AppContainer, vault: Path) -> None:
+    article = await app.articles.save(_draft())
+    outcome = await app.concepts.create(
+        ConceptDraft(
+            title="Ventana de contexto",
+            content=DEFINITION,
+            source_paths=[article.article_path],
+            folder="Machine Learning",
+            confidence=0.5,
+        )
+    )
+    assert outcome.status == "proposed"
+    assert "topics:\n- Machine Learning\n" in outcome.proposal.changes[0].content
+    assert not (vault / "02 - Knowledge" / "Machine Learning").exists()
+
+
+async def test_related_notes_report_shared_topics_and_existing_hubs(
+    app: AppContainer, vault: Path
+) -> None:
+    first = await app.articles.save(_draft(topics=["AI"]))
+    hits, _ = app.search.related(
+        title="Otro vídeo",
+        summary="Un tema distinto sin palabras en común.",
+        concepts=[],
+        topics=["AI"],
+        limit=5,
+        exclude_paths=set(),
+    )
+    hit = next(h for h in hits if h.record.path == first.article_path)
+    assert "same topic: AI" in hit.reasons
+    assert all(h.record.note_type != "topic" for h in hits)
+    assert app.search.existing_topics() == ["AI"]
+
+
+async def test_mcp_find_related_notes_lists_existing_topics(
+    settings: Settings, vault: Path
+) -> None:
+    _hub(vault, "Software Engineering")
+    async with Client(build_server(settings)) as client:
+        result = await client.call_tool(
+            "find_related_notes",
+            {"title": "Arquitectura", "summary": "Resumen de prueba suficientemente largo."},
+        )
+        assert not result.is_error, result.content
+        assert result.structured_content["existing_topics"] == ["Software Engineering"]
