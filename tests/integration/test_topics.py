@@ -238,3 +238,16 @@ async def test_link_topics_keeps_the_recorded_article_hash_in_sync(
     assert _props(vault, first.article_path)["topics"] == ["[[AI]]"]
     again = await app.articles.save(_draft(topics=["AI"], update_existing=True))
     assert again.status == "updated"  # not a "(rev N)": the migration edit was tracked
+
+
+async def test_topic_whose_file_name_collides_with_a_note_is_left_as_text(
+    app: AppContainer, vault: Path
+) -> None:
+    other = vault / "02 - Knowledge" / "Other" / "Foo Bar.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("---\ntype: concept\n---\n# Foo Bar\n", encoding="utf-8")
+    outcome = await app.articles.save(_draft(topics=["Foo: Bar"]))
+    assert _props(vault, outcome.article_path)["topics"] == ["Foo: Bar"]
+    assert outcome.created_topics == []
+    assert any("Foo: Bar" in w and "not a topic hub" in w for w in outcome.warnings)
+    assert not (vault / "02 - Knowledge" / "Foo Bar").exists()

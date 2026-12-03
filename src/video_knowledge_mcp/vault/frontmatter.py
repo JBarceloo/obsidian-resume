@@ -106,12 +106,20 @@ def set_scalar(text: str, key: str, value: str) -> str | None:
 def set_list(text: str, key: str, values: list[str]) -> str | None:
     """Set ``key`` to a block list, touching only that key's lines.
 
-    Replaces the key's existing value (block or flow list, or scalar) or appends the
-    key at the end of the frontmatter. Everything else keeps the user's formatting.
-    Returns ``None`` when the note has no closed frontmatter block.
+    Replaces the key's existing value (block or flow list, scalar, multi-line value) or
+    appends the key at the end of the frontmatter; the line ending of the note is kept.
+    The result is re-parsed: if the frontmatter was not valid YAML, or any other key
+    would change, nothing is rewritten and ``None`` is returned (also when the note has
+    no closed frontmatter block).
     """
     if not re.fullmatch(r"[A-Za-z0-9_-]+", key):
         raise ValueError("invalid frontmatter key")
+    try:
+        before, _, has_block = split(text)
+    except FrontmatterError:
+        return None
+    if not has_block:
+        return None
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].rstrip("\r\n") != _DELIMITER:
         return None
@@ -121,6 +129,7 @@ def set_list(text: str, key: str, values: list[str]) -> str | None:
     )
     if end is None:
         return None
+    newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
     rendered = yaml.dump(
         {key: list(values)},
         Dumper=_NoAliasDumper,
@@ -128,15 +137,31 @@ def set_list(text: str, key: str, values: list[str]) -> str | None:
         sort_keys=False,
         default_flow_style=False,
         width=4096,
-    )
+    ).replace("\n", newline)
     pattern = re.compile(rf"^{re.escape(key)}:(?:[ \t]+(\S.*))?$")
+    updated = None
     for index in range(1, end):
         match = pattern.match(lines[index].rstrip("\r\n"))
         if not match:
             continue
         stop = index + 1
-        if match.group(1) is None:  # block value: its indented or "- " lines follow
-            while stop < end and lines[stop].startswith((" ", "\t", "-")):
-                stop += 1
-        return "".join([*lines[:index], rendered, *lines[stop:]])
-    return "".join([*lines[:end], rendered, *lines[end:]])
+        # The value continues on indented lines (block items, wrapped flow lists,
+        # multi-line strings) and, for a block value, on "- " items at column 0.
+        continuation = (" ", "\t", "-") if match.group(1) is None else (" ", "\t")
+        while stop < end and lines[stop].startswith(continuation):
+            stop += 1
+        updated = "".join([*lines[:index], rendered, *lines[stop:]])
+        break
+    if updated is None:
+        last = lines[end - 1]
+        if end > 1 and not last.endswith(("\n", "\r")):
+            lines[end - 1] = last + newline
+        updated = "".join([*lines[:end], rendered, *lines[end:]])
+    try:
+        after, _, _ = split(updated)
+    except FrontmatterError:
+        return None
+    unchanged = {k: v for k, v in after.items() if k != key} == {
+        k: v for k, v in before.items() if k != key
+    }
+    return updated if unchanged and after.get(key) == list(values) else None

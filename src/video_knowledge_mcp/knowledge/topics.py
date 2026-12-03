@@ -120,7 +120,9 @@ class TopicService:
 
     async def _resolve_one(self, name: str, create: bool) -> tuple[str, list[str], str | None]:
         self._index.refresh()
-        matches = self._index.resolve(name)
+        # The hub file is named after the sanitized name: check both, or "Foo: Bar"
+        # could create a second "Foo Bar" note and make [[Foo Bar]] ambiguous.
+        matches = self._index.resolve(name) or self._index.resolve(safe_filename(name))
         hubs = [r for r in matches if r.note_type == TOPIC_TYPE]
         if len(hubs) == 1:
             return self._index.link_for(hubs[0].path), [], None

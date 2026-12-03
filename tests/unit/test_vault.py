@@ -385,3 +385,23 @@ def test_set_list_replaces_a_flow_list_and_appends_a_missing_key() -> None:
     assert added == "---\ntype: concept\ntopics:\n- '[[AI]]'\n---\nB\n"
     assert frontmatter.set_list("No frontmatter\n", "topics", ["x"]) is None
     assert frontmatter.set_list("---\nunclosed: 1\n", "topics", ["x"]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\ntopics: [a,\n  b]\nz: 1\n---\nb\n",
+        '---\ntopics: "a\n  b"\nz: 1\n---\nb\n',
+        "---\ntopics: foo\n  bar baz\nz: 1\n---\nb\n",
+    ],
+)
+def test_set_list_consumes_continuation_lines_of_multiline_values(text: str) -> None:
+    props, _, valid = frontmatter.split(frontmatter.set_list(text, "topics", ["[[AI]]"]))
+    assert valid and props == {"topics": ["[[AI]]"], "z": 1}
+
+
+def test_set_list_keeps_crlf_and_refuses_results_that_change_other_keys() -> None:
+    crlf = frontmatter.set_list("---\r\ntopics: [a]\r\nz: 1\r\n---\r\nb\r\n", "topics", ["x"])
+    assert crlf == "---\r\ntopics:\r\n- x\r\nz: 1\r\n---\r\nb\r\n"
+    # Not valid YAML to begin with: never rewritten.
+    assert frontmatter.set_list("---\ntopics: [a\nz: 1\n---\nb\n", "topics", ["x"]) is None
