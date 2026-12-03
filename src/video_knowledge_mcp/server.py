@@ -23,7 +23,10 @@ Workflow when the user pastes a video URL:
 1. inspect_video(url). If an article already exists, report its path and stop unless the user \
 asks to update it.
 2. start_transcription(url) → job_id; poll get_job_status(job_id, wait_seconds=25) until \
-transcript_ready (or failed: report the stage and stop; never write an article from metadata).
+transcript_ready (or failed: report the stage and stop; never write an article from metadata). \
+Its writing_profile recommends a writing tier: standard (a fast model is enough) or deep (use \
+your most capable model); if your client can run a subtask on another model, delegate the \
+writing to it.
 3. get_article_guidelines() once per session, then read the transcript with get_transcript or \
 get_transcript_chunk.
 4. Write the article yourself (you are the writer; the server never calls a language model to \

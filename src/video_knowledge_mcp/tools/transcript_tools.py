@@ -13,6 +13,7 @@ from ..transcription.factory import AGENT_NATIVE_STATUS
 from ..transcription.formatting import build_blocks, render_blocks
 from ..video.metadata import base_language, select_caption_track
 from ..video.url_parser import parse_video_url
+from ..writing import WritingProfile, writing_profile
 from .common import container, tool_errors
 
 _FULL_TRANSCRIPT_CHAR_LIMIT = 60_000
@@ -45,6 +46,10 @@ class JobStatusResult(BaseModel):
     attempts: list[dict[str, Any]] = Field(default_factory=list)
     error: dict[str, Any] | None = None
     transcript: TranscriptSummary | None = None
+    writing_profile: WritingProfile | None = Field(
+        default=None,
+        description="With a ready transcript: recommended writing tier (standard | deep).",
+    )
     article: dict[str, Any] | None = None
     reused: bool = False
     next_step: str
@@ -59,12 +64,16 @@ def _next_step(record: JobRecord) -> str:
     if record.status == JobStatus.COMPLETED:
         return "The article was already saved; report its paths."
     if record.status.has_transcript:
-        return "Read the transcript with get_transcript(job_id), then write the article."
+        return (
+            "Pick the writer from writing_profile.recommended_tier, then read the transcript "
+            "with get_transcript(job_id) and write the article."
+        )
     return "Still running: call get_job_status(job_id, wait_seconds=25) again."
 
 
 def _status_result(record: JobRecord, *, reused: bool = False) -> JobStatusResult:
     summary = None
+    profile = None
     if record.result and "segments" in record.result:
         summary = TranscriptSummary(
             language=record.result.get("language"),
@@ -72,6 +81,11 @@ def _status_result(record: JobRecord, *, reused: bool = False) -> JobStatusResul
             provider=record.provider,
             segments=record.result.get("segments"),
             characters=record.result.get("characters"),
+        )
+        profile = writing_profile(
+            characters=int(record.result.get("characters") or 0),
+            duration_seconds=(record.metadata or {}).get("duration_seconds"),
+            speakers=record.result.get("speakers"),
         )
     article = {k: v for k, v in (record.result or {}).items() if k.endswith("_path")} or None
     return JobStatusResult(
@@ -88,6 +102,7 @@ def _status_result(record: JobRecord, *, reused: bool = False) -> JobStatusResul
         attempts=record.attempts,
         error=record.error,
         transcript=summary,
+        writing_profile=profile,
         article=article,
         reused=reused,
         next_step=_next_step(record),

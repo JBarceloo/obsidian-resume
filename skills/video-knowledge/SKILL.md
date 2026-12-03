@@ -4,7 +4,7 @@ description: "Trigger: YouTube or X video URL pasted in chat, procesa este víde
 license: Apache-2.0
 metadata:
   author: "JBarceloo"
-  version: "1.0"
+  version: "1.1"
 ---
 
 ## Activation Contract
@@ -30,20 +30,25 @@ Use when the user pastes a youtube.com, youtu.be, x.com or twitter.com video URL
 | Long transcript | Read with `get_transcript_chunk` pages |
 | Concept without note, important and reusable | `find_duplicate_notes`, then `create_concept_note` |
 | Save returns `proposal` | Show it; apply only on approval |
+| `writing_profile.recommended_tier` is `standard` | Writer model: Sonnet 5.5 (`model: "sonnet"`) |
+| `writing_profile.recommended_tier` is `deep` | Writer model: Opus 5.5 (`model: "opus"`) |
+| Title or description announce dense technical content, a debate or contradictory claims | You may raise `standard` to `deep`; say why |
 
 ## Execution Steps
 
 1. `inspect_video(url)`.
-2. `start_transcription(url)`; poll `get_job_status(job_id, wait_seconds=25)`.
-3. `get_article_guidelines()` once per session; read the transcript.
-4. Classify the video (`informative`, `tutorial`, `interview`, `talk`, `review`, `news`, `other`) and write the article for a reader with that type's template: ideas over chronology, one timestamp per chapter heading.
-5. `find_related_notes(title, summary, concepts)`; read top candidates with `get_note`.
-6. `save_video_article(job_id, title, article_markdown, summary, draft_model, concepts, topics, relations, article_type)`.
-7. Evaluate the key concepts (usually 2–4): `find_duplicate_notes`, then `create_concept_note` with the article path in `source_paths`. If none qualifies, say why.
+2. `start_transcription(url)`; poll `get_job_status(job_id, wait_seconds=25)` until `transcript_ready`.
+3. Choose the writer from `writing_profile` (Decision Gates). In Claude Code, delegate steps 4–9 to one subagent with the Agent tool (`subagent_type: "general-purpose"`, `model` per tier, foreground). Its prompt carries: the job id, the URL, the user's request verbatim, "follow the video-knowledge skill steps 4–9", and "pass your exact model id as draft_model". If your client cannot choose a model per subtask, do steps 4–9 yourself.
+4. `get_article_guidelines()`; read the transcript.
+5. Classify the video (`informative`, `tutorial`, `interview`, `talk`, `review`, `news`, `other`) and write the article for a reader with that type's template: ideas over chronology, one timestamp per chapter heading.
+6. `find_related_notes(title, summary, concepts)`; read top candidates with `get_note`.
+7. `save_video_article(job_id, title, article_markdown, summary, draft_model, concepts, topics, relations, article_type)`.
+8. Evaluate the key concepts (usually 2–4): `find_duplicate_notes`, then `create_concept_note` with the article path in `source_paths`. If none qualifies, say why.
+9. Return the result (Output Contract) plus the writer model and tier.
 
 ## Output Contract
 
-Reply briefly with: article path, transcript path, relations and backlinks created, new concept notes, pending proposal ids, incidents. No transcript dump, no process narration.
+Reply briefly with: writer model and tier, article path, transcript path, relations and backlinks created, new concept notes, pending proposal ids, incidents. No transcript dump, no process narration.
 
 ## References
 

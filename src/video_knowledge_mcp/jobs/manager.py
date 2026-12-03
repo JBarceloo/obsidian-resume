@@ -384,6 +384,7 @@ class JobManager:
                 "language": result.language,
                 "method": result.method,
                 "captions_kind": result.captions_kind,
+                "speakers": len({seg.speaker for seg in result.segments if seg.speaker}),
             },
         )
 

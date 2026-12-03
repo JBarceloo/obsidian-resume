@@ -304,6 +304,10 @@ async def test_mcp_transcript_tools_paginate(
         assert status["status"] == "transcript_ready"
         assert status["source_id"] == "youtube:dQw4w9WgXcQ"
         assert status["transcript"]["method"] == "provider"
+        profile = status["writing_profile"]
+        assert profile["recommended_tier"] in ("standard", "deep")
+        assert profile["speakers"] >= 1
+        assert profile["characters"] == status["transcript"]["characters"]
         page = (
             await client.call_tool("get_transcript", {"source_id": "youtube:dQw4w9WgXcQ"})
         ).structured_content
