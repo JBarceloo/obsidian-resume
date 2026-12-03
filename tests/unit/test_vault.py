@@ -267,8 +267,8 @@ def test_read_note_with_invalid_frontmatter(fs: FilesystemVault, vault: Path) ->
 
 # ----------------------------------------------------------------- index
 def test_index_resolution_and_links(fs: FilesystemVault, vault: Path) -> None:
-    (vault / "02 - Knowledge" / "AI").mkdir(parents=True)
-    (vault / "02 - Knowledge" / "AI" / "Agent Memory.md").write_text(
+    (vault / "Knowledge" / "AI").mkdir(parents=True)
+    (vault / "Knowledge" / "AI" / "Agent Memory.md").write_text(
         "---\ntitle: Agent Memory\naliases: [Memoria de agentes]\ntype: concept\n---\n# AM\n"
     )
     (vault / "Proyectos").mkdir()
@@ -276,17 +276,13 @@ def test_index_resolution_and_links(fs: FilesystemVault, vault: Path) -> None:
     (vault / "Index.md").write_text("---\ntitle: Índice general\n---\n")
     index = VaultIndex(fs)
     index.refresh()
-    assert [r.path for r in index.resolve("memoria de AGENTES")] == [
-        "02 - Knowledge/AI/Agent Memory.md"
-    ]
-    assert [r.path for r in index.resolve("[[Agent Memory|x]]")] == [
-        "02 - Knowledge/AI/Agent Memory.md"
-    ]
+    assert [r.path for r in index.resolve("memoria de AGENTES")] == ["Knowledge/AI/Agent Memory.md"]
+    assert [r.path for r in index.resolve("[[Agent Memory|x]]")] == ["Knowledge/AI/Agent Memory.md"]
     assert [r.path for r in index.resolve("indice general")] == ["Index.md"]
     assert len(index.resolve("Index")) == 2  # ambiguous stem
     assert index.link_for("Proyectos/Index.md") == "[[Proyectos/Index]]"
-    assert index.link_for("02 - Knowledge/AI/Agent Memory.md") == "[[Agent Memory]]"
-    inbound = index.inbound_links("02 - Knowledge/AI/Agent Memory.md")
+    assert index.link_for("Knowledge/AI/Agent Memory.md") == "[[Agent Memory]]"
+    inbound = index.inbound_links("Knowledge/AI/Agent Memory.md")
     assert [r.path for r in inbound] == ["Proyectos/Index.md"]
 
 
@@ -328,7 +324,7 @@ def test_dashboard_is_created_once(settings, vault: Path) -> None:
     from video_knowledge_mcp.vault.dashboard import ensure_dashboard
 
     rel = ensure_dashboard(settings)
-    assert rel == "05 - Dashboards/Video Library.base"
+    assert rel == "Dashboards/Video Library.base"
     data = yaml.safe_load((vault / rel).read_text(encoding="utf-8"))
     names = [v["name"] for v in data["views"]]
     assert "Pendientes de revisión" in names and "Posibles contradicciones" in names

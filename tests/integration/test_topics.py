@@ -20,7 +20,7 @@ DEFINITION = (
 
 
 def _hub(vault: Path, name: str, aliases: list[str] | None = None) -> None:
-    folder = vault / "02 - Knowledge" / name
+    folder = vault / "Knowledge" / name
     folder.mkdir(parents=True, exist_ok=True)
     alias_line = f"aliases: [{', '.join(aliases)}]\n" if aliases else ""
     (folder / f"{name}.md").write_text(
@@ -47,8 +47,8 @@ async def test_new_topic_creates_a_hub_and_the_article_links_it(
 ) -> None:
     outcome = await app.articles.save(_draft(topics=["AI"]))
     assert _props(vault, outcome.article_path)["topics"] == ["[[AI]]"]
-    assert outcome.created_topics == ["02 - Knowledge/AI/AI.md"]
-    hub = (vault / "02 - Knowledge/AI/AI.md").read_text(encoding="utf-8")
+    assert outcome.created_topics == ["Knowledge/AI/AI.md"]
+    hub = (vault / "Knowledge/AI/AI.md").read_text(encoding="utf-8")
     props, body, _ = frontmatter.split(hub)
     assert props["type"] == "topic"
     assert props["title"] == "AI"
@@ -68,14 +68,14 @@ async def test_second_article_reuses_the_hub_by_name_or_alias(
     for outcome in (first, second):
         assert _props(vault, outcome.article_path)["topics"] == ["[[Inteligencia artificial]]"]
         assert outcome.created_topics == []
-    assert len(list((vault / "02 - Knowledge").rglob("*.md"))) == 1
+    assert len(list((vault / "Knowledge").rglob("*.md"))) == 1
 
 
 async def test_similar_hub_or_non_topic_note_is_not_duplicated(
     app: AppContainer, vault: Path
 ) -> None:
     _hub(vault, "Agentes de IA")
-    concept = vault / "02 - Knowledge" / "General" / "Radio de impacto.md"
+    concept = vault / "Knowledge" / "General" / "Radio de impacto.md"
     concept.parent.mkdir(parents=True)
     concept.write_text("---\ntype: concept\n---\n# Radio de impacto\n", encoding="utf-8")
     outcome = await app.articles.save(_draft(topics=["Agentes IA", "Radio de impacto"]))
@@ -83,7 +83,7 @@ async def test_similar_hub_or_non_topic_note_is_not_duplicated(
     assert outcome.created_topics == []
     assert any("Agentes de IA" in w and "Agentes IA" in w for w in outcome.warnings)
     assert any("Radio de impacto" in w and "not a topic hub" in w for w in outcome.warnings)
-    assert not (vault / "02 - Knowledge" / "Agentes IA").exists()
+    assert not (vault / "Knowledge" / "Agentes IA").exists()
 
 
 async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault: Path) -> None:
@@ -98,7 +98,7 @@ async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault
         )
     )
     assert _props(vault, created.path)["topics"] == ["[[AI]]"]
-    assert (vault / "02 - Knowledge/AI/AI.md").is_file()
+    assert (vault / "Knowledge/AI/AI.md").is_file()
 
     general = await app.concepts.create(
         ConceptDraft(
@@ -109,7 +109,7 @@ async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault
         )
     )
     assert "topics" not in _props(vault, general.path)
-    assert not (vault / "02 - Knowledge/General/General.md").exists()
+    assert not (vault / "Knowledge/General/General.md").exists()
 
 
 async def test_proposed_concept_does_not_create_a_hub(app: AppContainer, vault: Path) -> None:
@@ -125,7 +125,7 @@ async def test_proposed_concept_does_not_create_a_hub(app: AppContainer, vault: 
     )
     assert outcome.status == "proposed"
     assert "topics:\n- Machine Learning\n" in outcome.proposal.changes[0].content
-    assert not (vault / "02 - Knowledge" / "Machine Learning").exists()
+    assert not (vault / "Knowledge" / "Machine Learning").exists()
 
 
 async def test_related_notes_report_shared_topics_and_existing_hubs(
@@ -176,11 +176,11 @@ Cuerpo sin tocar.
 
 
 def _old_notes(vault: Path) -> None:
-    articles = vault / "01 - Sources" / "Video Articles"
+    articles = vault / "Articles"
     articles.mkdir(parents=True)
     (articles / "Old.md").write_text(OLD_ARTICLE, encoding="utf-8")
     for folder in ("AI", "General"):
-        path = vault / "02 - Knowledge" / folder / f"Concepto {folder}.md"
+        path = vault / "Knowledge" / folder / f"Concepto {folder}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"---\ntype: concept\ntitle: Concepto {folder}\n---\n# C\n", "utf-8")
 
@@ -193,8 +193,8 @@ async def test_link_topics_dry_run_writes_nothing(app: AppContainer, vault: Path
     report = await link_topics(app, dry_run=True)
     assert {p: p.read_bytes() for p in vault.rglob("*.md")} == before
     assert report.changed == [
-        "01 - Sources/Video Articles/Old.md",
-        "02 - Knowledge/AI/Concepto AI.md",
+        "Articles/Old.md",
+        "Knowledge/AI/Concepto AI.md",
     ]
     assert report.hubs == ["AI", "Data Engineering"]
 
@@ -205,18 +205,18 @@ async def test_link_topics_rewrites_only_topics_and_is_idempotent(
     from video_knowledge_mcp.knowledge.migrate import link_topics
 
     _old_notes(vault)
-    general = vault / "02 - Knowledge/General/Concepto General.md"
+    general = vault / "Knowledge/General/Concepto General.md"
     general_before = general.read_bytes()
     report = await link_topics(app, dry_run=False)
     assert report.hubs == ["AI", "Data Engineering"]
-    article = (vault / "01 - Sources/Video Articles/Old.md").read_text(encoding="utf-8")
+    article = (vault / "Articles/Old.md").read_text(encoding="utf-8")
     assert article == OLD_ARTICLE.replace(
         "topics:\n- AI\n- Data Engineering\n",
         "topics:\n- '[[AI]]'\n- '[[Data Engineering]]'\n",
     )
-    assert _props(vault, "02 - Knowledge/AI/Concepto AI.md")["topics"] == ["[[AI]]"]
+    assert _props(vault, "Knowledge/AI/Concepto AI.md")["topics"] == ["[[AI]]"]
     assert general.read_bytes() == general_before
-    assert (vault / "02 - Knowledge/Data Engineering/Data Engineering.md").is_file()
+    assert (vault / "Knowledge/Data Engineering/Data Engineering.md").is_file()
     again = await link_topics(app, dry_run=False)
     assert again.changed == [] and again.hubs == []
 
@@ -243,11 +243,11 @@ async def test_link_topics_keeps_the_recorded_article_hash_in_sync(
 async def test_topic_whose_file_name_collides_with_a_note_is_left_as_text(
     app: AppContainer, vault: Path
 ) -> None:
-    other = vault / "02 - Knowledge" / "Other" / "Foo Bar.md"
+    other = vault / "Knowledge" / "Other" / "Foo Bar.md"
     other.parent.mkdir(parents=True)
     other.write_text("---\ntype: concept\n---\n# Foo Bar\n", encoding="utf-8")
     outcome = await app.articles.save(_draft(topics=["Foo: Bar"]))
     assert _props(vault, outcome.article_path)["topics"] == ["Foo: Bar"]
     assert outcome.created_topics == []
     assert any("Foo: Bar" in w and "not a topic hub" in w for w in outcome.warnings)
-    assert not (vault / "02 - Knowledge" / "Foo Bar").exists()
+    assert not (vault / "Knowledge" / "Foo Bar").exists()

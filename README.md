@@ -55,11 +55,11 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 
 | Note | Location | Contents |
 |------|----------|----------|
-| Article | `01 - Sources/Video Articles/YYYY-MM-DD - Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
-| Transcript | `01 - Sources/Transcripts/YYYY-MM-DD - Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
-| Topic hub | `02 - Knowledge/<Topic>/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
-| Concept | `02 - Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links its topic hub |
-| Dashboard | `05 - Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
+| Article | `Articles/Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
+| Transcript | `Sources/Transcripts/Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
+| Topic hub | `Knowledge/<Topic>/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
+| Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links its topic hub |
+| Dashboard | `Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
 
 ## The graph
 

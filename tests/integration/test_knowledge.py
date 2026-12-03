@@ -16,7 +16,7 @@ from video_knowledge_mcp.vault import frontmatter
 
 from .test_articles import _concept, _draft, _relation, _seed
 
-CONCEPT = "02 - Knowledge/AI/Agent Memory.md"
+CONCEPT = "Knowledge/AI/Agent Memory.md"
 DEFINITION = (
     "## Definición\n\nCapacidad de un agente para conservar información entre sesiones y "
     "recuperarla cuando la necesita.\n\n## Cómo funciona\n\nSe combina memoria episódica y "
@@ -35,7 +35,7 @@ def notes(vault: Path) -> Path:
     _concept(vault)
     _write(
         vault,
-        "02 - Knowledge/AI/Retrieval-Augmented Generation.md",
+        "Knowledge/AI/Retrieval-Augmented Generation.md",
         "---\ntype: concept\ntitle: Retrieval-Augmented Generation\naliases: [RAG]\n"
         "concepts: [Agent Memory, Embeddings]\ntags: [knowledge/concept, ai]\n---\n"
         "# RAG\n\nRecupera documentos con embeddings antes de generar una respuesta.\n",
@@ -47,7 +47,7 @@ def notes(vault: Path) -> Path:
     )
     _write(
         vault,
-        "01 - Sources/Transcripts/Old - Transcript.md",
+        "Sources/Transcripts/Old - Transcript.md",
         "---\ntype: video-transcript\n---\nagent memory agent memory agent memory\n",
     )
     _write(vault, ".obsidian/workspace.md", "agent memory")
@@ -79,10 +79,10 @@ async def test_search_ranks_and_filters(app: AppContainer) -> None:
     assert [h.record.path for h in app.search.search("tomates", tags=["personal"])] == [
         "Proyectos/Huerto.md"
     ]
-    assert app.search.search("tomates", folders=["02 - Knowledge"]) == []
+    assert app.search.search("tomates", folders=["Knowledge"]) == []
     assert {
         h.record.path for h in app.search.search("memory", note_types=["video-transcript"])
-    } == {"01 - Sources/Transcripts/Old - Transcript.md"}
+    } == {"Sources/Transcripts/Old - Transcript.md"}
     snippet = app.search.search("riego")[0].snippet
     assert "riego por goteo" in snippet
 
@@ -99,7 +99,7 @@ async def test_related_notes_and_concept_matches(app: AppContainer) -> None:
     assert "note for concept 'Agent Memory'" in hits[0].reasons
     rag = next(h for h in hits if h.record.path.endswith("Generation.md"))
     assert "shares concepts: Agent Memory" in rag.reasons
-    assert "01 - Sources/Transcripts/Old - Transcript.md" not in paths  # evidence, not knowledge
+    assert "Sources/Transcripts/Old - Transcript.md" not in paths  # evidence, not knowledge
     assert "Proyectos/Huerto.md" not in paths
     assert concept_notes == {"Agent Memory": [CONCEPT], "Context Window": []}
 
@@ -117,7 +117,7 @@ async def test_duplicates(app: AppContainer) -> None:
 
 # --------------------------------------------------- backlinks on save
 async def test_backlink_policy_on_save(app: AppContainer, vault: Path) -> None:
-    rag = "02 - Knowledge/AI/Retrieval-Augmented Generation.md"
+    rag = "Knowledge/AI/Retrieval-Augmented Generation.md"
     relations = [
         _relation(),  # extends, 0.9 → automatic backlink
         _relation(target=rag, type="supports", confidence=0.75),  # linked, backlink proposed
@@ -165,7 +165,7 @@ async def test_backlink_policy_on_save(app: AppContainer, vault: Path) -> None:
     assert updated.status == "updated"
     assert updated.article_path == outcome.article_path
     concept_text = (vault / CONCEPT).read_text(encoding="utf-8")
-    assert concept_text.count("- [[2026-11-30 - Memoria de agentes episódica y semántica]]") == 1
+    assert concept_text.count("- [[Memoria de agentes episódica y semántica]]") == 1
 
 
 async def test_require_approval_makes_everything_a_proposal(
@@ -198,7 +198,7 @@ async def test_backlinks_disabled(app: AppContainer, vault: Path) -> None:
 
 # ------------------------------------------------------------- proposals
 async def test_propose_and_apply_for_existing_note(app: AppContainer, vault: Path) -> None:
-    rag = "02 - Knowledge/AI/Retrieval-Augmented Generation.md"
+    rag = "Knowledge/AI/Retrieval-Augmented Generation.md"
     before = {p: (vault / p).read_text(encoding="utf-8") for p in (CONCEPT, rag)}
     proposal, rejected = app.graph.propose(
         rag,
@@ -293,16 +293,14 @@ async def test_create_concept_note_with_provenance(app: AppContainer, vault: Pat
         )
     )
     assert outcome.status == "created"
-    assert outcome.path == "02 - Knowledge/AI/Memoria episódica.md"
+    assert outcome.path == "Knowledge/AI/Memoria episódica.md"
     props, body, _ = frontmatter.split((vault / outcome.path).read_text(encoding="utf-8"))
     assert props["type"] == "concept"
-    assert props["sources"] == ["[[2026-11-30 - Memoria de agentes episódica y semántica]]"]
+    assert props["sources"] == ["[[Memoria de agentes episódica y semántica]]"]
     assert props["related_notes"] == ["[[Agent Memory]]"]
     assert props["aliases"] == ["Episodic memory"]
     assert body.startswith("\n# Memoria episódica\n\n## Definición")
-    assert body.endswith(
-        "## Fuentes\n\n- [[2026-11-30 - Memoria de agentes episódica y semántica]]\n"
-    )
+    assert body.endswith("## Fuentes\n\n- [[Memoria de agentes episódica y semántica]]\n")
 
 
 async def test_concept_note_guards(app: AppContainer, vault: Path) -> None:
@@ -342,7 +340,7 @@ async def test_concept_note_guards(app: AppContainer, vault: Path) -> None:
             "Concepto seguro", DEFINITION, source_paths=source, folder="../../etc", confidence=1
         )
     )
-    assert escaped.path == "02 - Knowledge/etc/Concepto seguro.md"
+    assert escaped.path == "Knowledge/etc/Concepto seguro.md"
 
 
 # ----------------------------------------------------- related documents

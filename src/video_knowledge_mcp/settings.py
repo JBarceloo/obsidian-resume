@@ -72,11 +72,11 @@ class AppSettings(_Section):
 
 class VaultSettings(_Section):
     path: Path | None = None
-    articles_dir: str = "01 - Sources/Video Articles"
-    transcripts_dir: str = "01 - Sources/Transcripts"
-    knowledge_dir: str = "02 - Knowledge"
+    articles_dir: str = "Articles"
+    transcripts_dir: str = "Sources/Transcripts"
+    knowledge_dir: str = "Knowledge"
     default_concept_folder: str = "General"
-    dashboards_dir: str = "05 - Dashboards"
+    dashboards_dir: str = "Dashboards"
     create_concept_notes: bool = True
     # Folders the knowledge graph never reads or writes (relative to the vault).
     excluded_folders: list[str] = Field(default_factory=lambda: [".obsidian", ".trash", ".git"])

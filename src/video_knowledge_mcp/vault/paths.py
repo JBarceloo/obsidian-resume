@@ -40,7 +40,7 @@ def _reject(message: str) -> VideoKnowledgeError:
     return VideoKnowledgeError(
         ErrorCode.PATH_REJECTED,
         message,
-        recovery="Use a path relative to the vault root, e.g. '02 - Knowledge/AI/Agent Memory.md'.",
+        recovery="Use a path relative to the vault root, e.g. 'Knowledge/AI/Agent Memory.md'.",
         stage=Stage.WRITING,
     )
 

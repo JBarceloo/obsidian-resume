@@ -334,8 +334,7 @@ class ArticleService:
             while self._vault.exists(f"{base} (rev {revision}).md"):
                 revision += 1
             return _ArticleTarget(f"{base} (rev {revision}).md", "revision"), transcript
-        day = metadata.published_at or date.today().isoformat()
-        stem = f"{day} - {safe_filename(draft.title, max_length=100)}"
+        stem = safe_filename(draft.title, max_length=100)
         if self._taken(f"{cfg.articles_dir}/{stem}.md") or self._taken(
             f"{cfg.transcripts_dir}/{stem} - Transcript.md"
         ):

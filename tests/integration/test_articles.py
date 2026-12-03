@@ -119,7 +119,7 @@ def _draft(job_id: str = "job1", **overrides) -> ArticleDraft:
 
 
 def _concept(vault: Path) -> None:
-    folder = vault / "02 - Knowledge" / "AI"
+    folder = vault / "Knowledge" / "AI"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "Agent Memory.md").write_text(
         "---\ntype: concept\ntitle: Agent Memory\naliases: [Memoria de agentes]\n---\n"
@@ -130,7 +130,7 @@ def _concept(vault: Path) -> None:
 
 def _relation(**overrides) -> RelationInput:
     data = {
-        "target": "02 - Knowledge/AI/Agent Memory.md",
+        "target": "Knowledge/AI/Agent Memory.md",
         "type": "extends",
         "justification": "El vídeo amplía la nota con la distinción entre memoria episódica "
         "y memoria semántica.",
@@ -156,9 +156,9 @@ async def test_save_creates_linked_article_and_verbatim_transcript(
 ) -> None:
     outcome = await app.articles.save(_draft(relations=[_relation()]))
     assert outcome.status == "created"
-    stem = "2026-11-30 - Memoria de agentes episódica y semántica"
-    assert outcome.article_path == f"01 - Sources/Video Articles/{stem}.md"
-    assert outcome.transcript_path == f"01 - Sources/Transcripts/{stem} - Transcript.md"
+    stem = "Memoria de agentes episódica y semántica"
+    assert outcome.article_path == f"Articles/{stem}.md"
+    assert outcome.transcript_path == f"Sources/Transcripts/{stem} - Transcript.md"
 
     article = (vault / outcome.article_path).read_text(encoding="utf-8")
     props, body, _ = frontmatter.split(article)
@@ -225,7 +225,7 @@ async def test_update_replaces_untouched_article(app: AppContainer, vault: Path)
     assert "Nueva sección." in (vault / first.article_path).read_text(encoding="utf-8")
     # Same transcript text: the transcript note is reused, not duplicated.
     assert updated.transcript_path == first.transcript_path
-    assert len(list((vault / "01 - Sources" / "Transcripts").glob("*.md"))) == 1
+    assert len(list((vault / "Sources" / "Transcripts").glob("*.md"))) == 1
 
 
 async def test_update_never_overwrites_manual_edits(app: AppContainer, vault: Path) -> None:
@@ -259,16 +259,16 @@ async def test_relation_validation(app: AppContainer, vault: Path) -> None:
     ]
     outcome = await app.articles.save(_draft(relations=relations))
     assert [(r.target_path, r.type) for r in outcome.linked_relations] == [
-        ("02 - Knowledge/AI/Agent Memory.md", "extends")
+        ("Knowledge/AI/Agent Memory.md", "extends")
     ]
     assert [(r.target_path, r.type) for r in outcome.pending_relations] == [
-        ("02 - Knowledge/AI/Agent Memory.md", "supports")
+        ("Knowledge/AI/Agent Memory.md", "supports")
     ]
     reasons = {(r.target, r.type): r.reason for r in outcome.rejected_relations}
     assert "not found" in reasons[("Nota inexistente", "extends")]
     assert "ambiguous" in reasons[("Index", "extends")]
-    assert "target_claim" in reasons[("02 - Knowledge/AI/Agent Memory.md", "contradicts")]
-    assert "too thin" in reasons[("02 - Knowledge/AI/Agent Memory.md", "related_to")]
+    assert "target_claim" in reasons[("Knowledge/AI/Agent Memory.md", "contradicts")]
+    assert "too thin" in reasons[("Knowledge/AI/Agent Memory.md", "related_to")]
 
     props, body, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
     assert "supports" not in props  # pending relations are not graph links
@@ -283,11 +283,11 @@ async def test_relation_validation(app: AppContainer, vault: Path) -> None:
     assert all("link threshold" in c.reason for c in outcome.proposal.changes)
     # The confident `extends` relation got its backlink in the managed section.
     assert [(c.note_path, c.status) for c in outcome.applied_backlinks] == [
-        ("02 - Knowledge/AI/Agent Memory.md", "applied")
+        ("Knowledge/AI/Agent Memory.md", "applied")
     ]
-    concept = (vault / "02 - Knowledge/AI/Agent Memory.md").read_text(encoding="utf-8")
+    concept = (vault / "Knowledge/AI/Agent Memory.md").read_text(encoding="utf-8")
     assert concept.endswith(
-        "## Vídeos y documentos relacionados\n\n- [[2026-11-30 - Memoria de agentes episódica "
+        "## Vídeos y documentos relacionados\n\n- [[Memoria de agentes episódica "
         "y semántica]] — `extends`: El vídeo amplía la nota con la distinción entre memoria "
         "episódica y memoria semántica.\n"
     )
@@ -322,7 +322,7 @@ async def test_invalid_bodies_write_nothing(
         await app.articles.save(_draft(body=body))
     assert exc_info.value.code == ErrorCode.VALIDATION_ERROR
     assert message in exc_info.value.message
-    assert not (vault / "01 - Sources").exists()
+    assert not (vault / "Articles").exists() and not (vault / "Sources").exists()
 
 
 async def test_managed_sections_from_agent_are_dropped(app: AppContainer, vault: Path) -> None:
@@ -342,7 +342,7 @@ async def test_failed_job_writes_nothing(settings: Settings, vault: Path) -> Non
         with pytest.raises(VideoKnowledgeError) as exc_info:
             await app.articles.save(_draft("failed"))
         assert exc_info.value.code == ErrorCode.JOB_NOT_READY
-        assert not (vault / "01 - Sources").exists()
+        assert not (vault / "Articles").exists() and not (vault / "Sources").exists()
     finally:
         await app.shutdown()
 
@@ -353,24 +353,24 @@ async def test_article_failure_rolls_back_transcript(
     original = app.vault.create_note
 
     async def failing(rel: str, content: str, **kwargs):
-        if "Video Articles" in rel:
+        if rel.startswith("Articles/"):
             raise OSError("disk full")
         return await original(rel, content, **kwargs)
 
     monkeypatch.setattr(app.vault, "create_note", failing)
     with pytest.raises(OSError, match="disk full"):
         await app.articles.save(_draft())
-    assert not list((vault / "01 - Sources" / "Transcripts").glob("*.md"))
+    assert not list((vault / "Sources" / "Transcripts").glob("*.md"))
     assert app.jobs.get("job1").status == JobStatus.TRANSCRIPT_READY
 
 
 async def test_name_collision_uses_video_id(app: AppContainer, vault: Path) -> None:
-    articles = vault / "01 - Sources" / "Video Articles"
+    articles = vault / "Articles"
     articles.mkdir(parents=True)
-    stem = "2026-11-30 - Memoria de agentes episódica y semántica"
+    stem = "Memoria de agentes episódica y semántica"
     (articles / f"{stem}.md").write_text("# Nota ajena del usuario\n", encoding="utf-8")
     outcome = await app.articles.save(_draft())
-    assert outcome.article_path == f"01 - Sources/Video Articles/{stem} - dQw4w9WgXcQ.md"
+    assert outcome.article_path == f"Articles/{stem} - dQw4w9WgXcQ.md"
     assert (articles / f"{stem}.md").read_text(encoding="utf-8") == "# Nota ajena del usuario\n"
 
 
@@ -413,7 +413,7 @@ async def test_mcp_save_video_article(settings: Settings, vault: Path) -> None:
         assert not result.is_error, result.content
         data = result.structured_content
         assert data["status"] == "created"
-        assert data["article_path"].startswith("01 - Sources/Video Articles/")
+        assert data["article_path"].startswith("Articles/")
         assert data["linked_relations"][0]["type"] == "extends"
         props, _, _ = frontmatter.split((vault / data["article_path"]).read_text(encoding="utf-8"))
         assert props["article_type"] == "informative"
@@ -485,3 +485,17 @@ async def test_chapter_timestamps_become_links_below_clean_headings(
     # Inline timestamps in prose and headings inside code fences are left alone.
     assert "por qué importa para tareas largas (01:10)." in body
     assert "## Not a heading [00:05]" in body
+
+
+async def test_default_layout_names_notes_by_title_without_date(
+    app: AppContainer, vault: Path
+) -> None:
+    outcome = await app.articles.save(_draft(title="Memoria: episódica y semántica"))
+    assert outcome.article_path == "Articles/Memoria episódica y semántica.md"
+    assert (
+        outcome.transcript_path
+        == "Sources/Transcripts/Memoria episódica y semántica - Transcript.md"
+    )
+    props, _, _ = frontmatter.split((vault / outcome.article_path).read_text(encoding="utf-8"))
+    assert props["title"] == "Memoria: episódica y semántica"
+    assert str(props["published_at"]) == "2026-11-30"  # the date stays as a property
