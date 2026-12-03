@@ -57,8 +57,8 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 |------|----------|----------|
 | Article | `Articles/Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
 | Transcript | `Sources/Transcripts/Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
-| Topic hub | `Knowledge/<Topic>/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
-| Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links its topic hub |
+| Topic hub | `Topics/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
+| Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links the topic hub named after its folder |
 | Dashboard | `Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
 
 ## The graph

@@ -20,7 +20,7 @@ DEFINITION = (
 
 
 def _hub(vault: Path, name: str, aliases: list[str] | None = None) -> None:
-    folder = vault / "Knowledge" / name
+    folder = vault / "Topics"
     folder.mkdir(parents=True, exist_ok=True)
     alias_line = f"aliases: [{', '.join(aliases)}]\n" if aliases else ""
     (folder / f"{name}.md").write_text(
@@ -47,8 +47,8 @@ async def test_new_topic_creates_a_hub_and_the_article_links_it(
 ) -> None:
     outcome = await app.articles.save(_draft(topics=["AI"]))
     assert _props(vault, outcome.article_path)["topics"] == ["[[AI]]"]
-    assert outcome.created_topics == ["Knowledge/AI/AI.md"]
-    hub = (vault / "Knowledge/AI/AI.md").read_text(encoding="utf-8")
+    assert outcome.created_topics == ["Topics/AI.md"]
+    hub = (vault / "Topics/AI.md").read_text(encoding="utf-8")
     props, body, _ = frontmatter.split(hub)
     assert props["type"] == "topic"
     assert props["title"] == "AI"
@@ -68,7 +68,7 @@ async def test_second_article_reuses_the_hub_by_name_or_alias(
     for outcome in (first, second):
         assert _props(vault, outcome.article_path)["topics"] == ["[[Inteligencia artificial]]"]
         assert outcome.created_topics == []
-    assert len(list((vault / "Knowledge").rglob("*.md"))) == 1
+    assert len(list((vault / "Topics").rglob("*.md"))) == 1
 
 
 async def test_similar_hub_or_non_topic_note_is_not_duplicated(
@@ -83,7 +83,7 @@ async def test_similar_hub_or_non_topic_note_is_not_duplicated(
     assert outcome.created_topics == []
     assert any("Agentes de IA" in w and "Agentes IA" in w for w in outcome.warnings)
     assert any("Radio de impacto" in w and "not a topic hub" in w for w in outcome.warnings)
-    assert not (vault / "Knowledge" / "Agentes IA").exists()
+    assert not (vault / "Topics" / "Agentes IA.md").exists()
 
 
 async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault: Path) -> None:
@@ -97,8 +97,10 @@ async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault
             confidence=0.9,
         )
     )
+    assert created.path == "Knowledge/AI/Ventana de contexto.md"
     assert _props(vault, created.path)["topics"] == ["[[AI]]"]
-    assert (vault / "Knowledge/AI/AI.md").is_file()
+    assert (vault / "Topics/AI.md").is_file()
+    assert not (vault / "Knowledge/AI/AI.md").exists()
 
     general = await app.concepts.create(
         ConceptDraft(
@@ -109,7 +111,7 @@ async def test_concept_note_links_the_hub_of_its_folder(app: AppContainer, vault
         )
     )
     assert "topics" not in _props(vault, general.path)
-    assert not (vault / "Knowledge/General/General.md").exists()
+    assert not (vault / "Topics/General.md").exists()
 
 
 async def test_proposed_concept_does_not_create_a_hub(app: AppContainer, vault: Path) -> None:
@@ -126,6 +128,7 @@ async def test_proposed_concept_does_not_create_a_hub(app: AppContainer, vault: 
     assert outcome.status == "proposed"
     assert "topics:\n- Machine Learning\n" in outcome.proposal.changes[0].content
     assert not (vault / "Knowledge" / "Machine Learning").exists()
+    assert not (vault / "Topics" / "Machine Learning.md").exists()
 
 
 async def test_related_notes_report_shared_topics_and_existing_hubs(
@@ -216,7 +219,7 @@ async def test_link_topics_rewrites_only_topics_and_is_idempotent(
     )
     assert _props(vault, "Knowledge/AI/Concepto AI.md")["topics"] == ["[[AI]]"]
     assert general.read_bytes() == general_before
-    assert (vault / "Knowledge/Data Engineering/Data Engineering.md").is_file()
+    assert (vault / "Topics/Data Engineering.md").is_file()
     again = await link_topics(app, dry_run=False)
     assert again.changed == [] and again.hubs == []
 
@@ -250,4 +253,18 @@ async def test_topic_whose_file_name_collides_with_a_note_is_left_as_text(
     assert _props(vault, outcome.article_path)["topics"] == ["Foo: Bar"]
     assert outcome.created_topics == []
     assert any("Foo: Bar" in w and "not a topic hub" in w for w in outcome.warnings)
-    assert not (vault / "Knowledge" / "Foo Bar").exists()
+    assert not (vault / "Topics" / "Foo Bar.md").exists()
+
+
+async def test_topics_folder_is_configurable(settings: Settings, vault: Path) -> None:
+    custom = settings.model_copy(
+        update={"vault": settings.vault.model_copy(update={"topics_dir": "Mapas/Temas"})}
+    )
+    _seed(custom)
+    container = AppContainer(custom)
+    await container.startup()
+    try:
+        outcome = await container.articles.save(_draft(topics=["AI"]))
+    finally:
+        await container.shutdown()
+    assert outcome.created_topics == ["Mapas/Temas/AI.md"]

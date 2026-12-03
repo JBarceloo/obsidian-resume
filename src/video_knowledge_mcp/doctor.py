@@ -157,6 +157,7 @@ def init_vault(settings: Settings) -> int:
         settings.vault.articles_dir,
         settings.vault.transcripts_dir,
         f"{settings.vault.knowledge_dir}/{settings.vault.default_concept_folder}",
+        settings.vault.topics_dir,
         settings.vault.dashboards_dir,
     ):
         target = vault / rel

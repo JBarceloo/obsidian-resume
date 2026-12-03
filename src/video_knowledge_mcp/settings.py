@@ -75,6 +75,7 @@ class VaultSettings(_Section):
     articles_dir: str = "Articles"
     transcripts_dir: str = "Sources/Transcripts"
     knowledge_dir: str = "Knowledge"
+    topics_dir: str = "Topics"
     default_concept_folder: str = "General"
     dashboards_dir: str = "Dashboards"
     create_concept_notes: bool = True

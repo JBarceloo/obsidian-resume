@@ -1,6 +1,7 @@
 """Topic hubs: the sections (AI, Software Engineering…) that group the graph.
 
-A hub is a folder note, ``<knowledge_dir>/<Topic>/<Topic>.md`` with ``type: topic``.
+A hub is a note ``<topics_dir>/<Topic>.md`` with ``type: topic``, kept apart from the
+concept notes. A concept in ``<knowledge_dir>/<Topic>/`` links the hub named after its folder.
 Articles and concepts link it from their ``topics`` property, which gives Obsidian's
 graph one edge per membership. The hub lists its members with inline Bases
 (``file.hasLink(this.file)``), so the server never edits a hub after creating it.
@@ -171,8 +172,7 @@ class TopicService:
         return self._index.link_for(created), [created], None
 
     def _hub_path(self, name: str) -> str:
-        knowledge = self._settings.vault.knowledge_dir
-        return f"{knowledge}/{safe_filename(name, max_length=80)}/{safe_filename(name)}.md"
+        return f"{self._settings.vault.topics_dir.rstrip('/')}/{safe_filename(name)}.md"
 
     @staticmethod
     def render_hub(name: str) -> str:
