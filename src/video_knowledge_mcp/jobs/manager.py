@@ -294,6 +294,8 @@ class JobManager:
             job_id, title=metadata.title, metadata=metadata.model_dump(mode="json")
         )
 
+        current_provider = ""
+
         async def load_audio() -> Path:
             self._update(job_id, JobStatus.DOWNLOADING_AUDIO, 0.2, "Downloading audio")
             path = await self._extractor.download_audio(ref, work_dir / "download")
@@ -310,6 +312,11 @@ class JobManager:
                     "kept": self._settings.storage.keep_audio_days > 0,
                 },
             )
+            # The audio is fetched lazily by the provider: report the transcription again,
+            # or the job would say "downloading" for the whole (possibly long) run.
+            self._update(
+                job_id, JobStatus.TRANSCRIBING, 0.4, f"Transcribing with {current_provider}"
+            )
             return path
 
         asset = MediaAsset(ref=ref, metadata=metadata, work_dir=work_dir, _audio_loader=load_audio)
@@ -321,6 +328,7 @@ class JobManager:
             if not status.available:
                 attempts.append({"provider": name, "outcome": "skipped", "reason": status.detail})
                 continue
+            current_provider = name
             if name == "captions":
                 self._update(job_id, JobStatus.EXTRACTING_CAPTIONS, 0.15, "Fetching captions")
             else:

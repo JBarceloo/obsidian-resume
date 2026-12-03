@@ -24,6 +24,8 @@ Workflow when the user pastes a video URL:
 asks to update it.
 2. start_transcription(url) → job_id; poll get_job_status(job_id, wait_seconds=25) until \
 transcript_ready (or failed: report the stage and stop; never write an article from metadata). \
+Wait only with get_job_status: never watch processes, temp files or job folders (temp files are \
+deleted when the transcript is stored). \
 Its writing_profile recommends a writing tier: standard (a fast model is enough) or deep (use \
 your most capable model); if your client can run a subtask on another model, delegate the \
 writing to it.

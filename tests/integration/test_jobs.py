@@ -3,6 +3,7 @@
 import asyncio
 import os
 import shutil
+import sqlite3
 import time
 from pathlib import Path
 
@@ -48,6 +49,7 @@ class FakeProvider:
         self.use_audio = use_audio
         self.available = available
         self.calls = 0
+        self.after_audio = None  # optional callback, runs once the audio is downloaded
 
     def status(self) -> ProviderStatus:
         return ProviderStatus(self.name, self.available, "fake")
@@ -58,6 +60,8 @@ class FakeProvider:
         self.calls += 1
         if self.use_audio:
             await media.local_audio()
+            if self.after_audio:
+                self.after_audio()
         if self.error:
             raise self.error
         return TranscriptResult(
@@ -277,10 +281,18 @@ async def test_audio_download_is_probed_and_removed(settings: Settings, tmp_path
         audio_bytes=wav.read_bytes(),
         gemini=FakeProvider("gemini", use_audio=True),
     )
+    seen: list[tuple[str, str]] = []
+    app.registry.get("gemini").after_audio = lambda: seen.append(
+        sqlite3.connect(settings.storage.state_db)
+        .execute("SELECT status, stage_message FROM jobs")
+        .fetchone()
+    )
     await app.startup()
     record, _ = await app.jobs.start(YT)
     record = await _finish(app, record.job_id)
     assert record.status == JobStatus.TRANSCRIPT_READY
+    # While the provider works on the downloaded audio the job says so, not "downloading".
+    assert seen == [("transcribing", "Transcribing with gemini")]
     assert record.media["codec"] == "aac"
     assert 1.5 < record.media["duration_seconds"] < 2.5
     assert not Path(record.media["temp_path"]).exists()
