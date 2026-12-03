@@ -157,3 +157,84 @@ async def test_mcp_find_related_notes_lists_existing_topics(
         )
         assert not result.is_error, result.content
         assert result.structured_content["existing_topics"] == ["Software Engineering"]
+
+
+OLD_ARTICLE = """\
+---
+type: video-article
+title: Artículo antiguo
+topics:
+- AI
+- Data Engineering
+concepts: []
+---
+
+# Artículo antiguo
+
+Cuerpo sin tocar.
+"""
+
+
+def _old_notes(vault: Path) -> None:
+    articles = vault / "01 - Sources" / "Video Articles"
+    articles.mkdir(parents=True)
+    (articles / "Old.md").write_text(OLD_ARTICLE, encoding="utf-8")
+    for folder in ("AI", "General"):
+        path = vault / "02 - Knowledge" / folder / f"Concepto {folder}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\ntype: concept\ntitle: Concepto {folder}\n---\n# C\n", "utf-8")
+
+
+async def test_link_topics_dry_run_writes_nothing(app: AppContainer, vault: Path) -> None:
+    from video_knowledge_mcp.knowledge.migrate import link_topics
+
+    _old_notes(vault)
+    before = {p: p.read_bytes() for p in vault.rglob("*.md")}
+    report = await link_topics(app, dry_run=True)
+    assert {p: p.read_bytes() for p in vault.rglob("*.md")} == before
+    assert report.changed == [
+        "01 - Sources/Video Articles/Old.md",
+        "02 - Knowledge/AI/Concepto AI.md",
+    ]
+    assert report.hubs == ["AI", "Data Engineering"]
+
+
+async def test_link_topics_rewrites_only_topics_and_is_idempotent(
+    app: AppContainer, vault: Path
+) -> None:
+    from video_knowledge_mcp.knowledge.migrate import link_topics
+
+    _old_notes(vault)
+    general = vault / "02 - Knowledge/General/Concepto General.md"
+    general_before = general.read_bytes()
+    report = await link_topics(app, dry_run=False)
+    assert report.hubs == ["AI", "Data Engineering"]
+    article = (vault / "01 - Sources/Video Articles/Old.md").read_text(encoding="utf-8")
+    assert article == OLD_ARTICLE.replace(
+        "topics:\n- AI\n- Data Engineering\n",
+        "topics:\n- '[[AI]]'\n- '[[Data Engineering]]'\n",
+    )
+    assert _props(vault, "02 - Knowledge/AI/Concepto AI.md")["topics"] == ["[[AI]]"]
+    assert general.read_bytes() == general_before
+    assert (vault / "02 - Knowledge/Data Engineering/Data Engineering.md").is_file()
+    again = await link_topics(app, dry_run=False)
+    assert again.changed == [] and again.hubs == []
+
+
+async def test_link_topics_keeps_the_recorded_article_hash_in_sync(
+    app: AppContainer, vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from video_knowledge_mcp.knowledge.migrate import link_topics
+    from video_knowledge_mcp.knowledge.topics import TopicResolution
+
+    async def plain(names, *, create=True):
+        return TopicResolution(values=list(names))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(app.topics, "resolve", plain)
+        first = await app.articles.save(_draft(topics=["AI"]))
+    assert _props(vault, first.article_path)["topics"] == ["AI"]
+    await link_topics(app, dry_run=False)
+    assert _props(vault, first.article_path)["topics"] == ["[[AI]]"]
+    again = await app.articles.save(_draft(topics=["AI"], update_existing=True))
+    assert again.status == "updated"  # not a "(rev N)": the migration edit was tracked

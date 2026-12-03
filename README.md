@@ -69,6 +69,8 @@ Three kinds of links connect notes, from loosest to strongest:
 2. **Concept**: articles that link the same concept note are connected through it.
 3. **Relation**: a typed, justified link (`extends`, `compares_with`, `contradicts`…). It is the only direct link between two articles; a shared topic or keyword never creates one.
 
+Notes created before topic hubs existed keep plain topic names. Link them once with `uv run video-knowledge-mcp link-topics --dry-run`, review the list, then run it without `--dry-run`. It edits only the `topics` property of articles and concept notes (hash-guarded) and creates the missing hubs.
+
 ## Writing model
 
 `get_job_status` returns a `writing_profile` with a recommended tier: `deep` for long transcripts (30,000+ characters), long videos (45+ min) or several labelled speakers; `standard` otherwise. The bundled skill maps `standard` to Claude Sonnet and `deep` to Claude Opus and delegates the writing to a subagent with that model; the server itself never names a provider's model. Clients that cannot choose a model per subtask write the article with their own model.

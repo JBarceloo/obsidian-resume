@@ -377,6 +377,10 @@ class GraphService:
             change.status = "failed"
             change.detail = f"filesystem error: {exc.strerror or exc}"
 
+    def notify_changed(self, path: str, old_sha: str, new_text: str) -> None:
+        """Tell listeners about an edit another server component made to a note."""
+        self._notify(path, old_sha, new_text)
+
     def _notify(self, path: str, old_sha: str, new_text: str) -> None:
         new_sha = sha256_text(new_text)
         for listener in self._listeners:

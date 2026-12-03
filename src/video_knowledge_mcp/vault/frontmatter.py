@@ -101,3 +101,42 @@ def set_scalar(text: str, key: str, value: str) -> str | None:
             lines[index] = rendered + ending
             return "".join(lines)
     return None
+
+
+def set_list(text: str, key: str, values: list[str]) -> str | None:
+    """Set ``key`` to a block list, touching only that key's lines.
+
+    Replaces the key's existing value (block or flow list, or scalar) or appends the
+    key at the end of the frontmatter. Everything else keeps the user's formatting.
+    Returns ``None`` when the note has no closed frontmatter block.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        raise ValueError("invalid frontmatter key")
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != _DELIMITER:
+        return None
+    end = next(
+        (i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") in (_DELIMITER, "...")),
+        None,
+    )
+    if end is None:
+        return None
+    rendered = yaml.dump(
+        {key: list(values)},
+        Dumper=_NoAliasDumper,
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+        width=4096,
+    )
+    pattern = re.compile(rf"^{re.escape(key)}:(?:[ \t]+(\S.*))?$")
+    for index in range(1, end):
+        match = pattern.match(lines[index].rstrip("\r\n"))
+        if not match:
+            continue
+        stop = index + 1
+        if match.group(1) is None:  # block value: its indented or "- " lines follow
+            while stop < end and lines[stop].startswith((" ", "\t", "-")):
+                stop += 1
+        return "".join([*lines[:index], rendered, *lines[stop:]])
+    return "".join([*lines[:end], rendered, *lines[end:]])

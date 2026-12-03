@@ -368,3 +368,20 @@ def test_protected_folders_case_and_depth(vault: Path, rel: str) -> None:
 def test_safe_filename_limits_bytes() -> None:
     assert len(safe_filename("é" * 130).encode()) <= 200
     assert len(safe_filename("漢" * 120).encode()) <= 200
+
+
+def test_set_list_replaces_only_the_block_of_that_key() -> None:
+    text = "---\ntitle: 'Hola: mundo'\ntopics:\n  - AI\n  - Data\ntags: [a]\n---\nBody\n"
+    updated = frontmatter.set_list(text, "topics", ["[[AI]]", "Data"])
+    assert (
+        updated == "---\ntitle: 'Hola: mundo'\ntopics:\n- '[[AI]]'\n- Data\ntags: [a]\n---\nBody\n"
+    )
+
+
+def test_set_list_replaces_a_flow_list_and_appends_a_missing_key() -> None:
+    flow = frontmatter.set_list("---\ntopics: [AI]\n---\nB\n", "topics", ["[[AI]]"])
+    assert flow == "---\ntopics:\n- '[[AI]]'\n---\nB\n"
+    added = frontmatter.set_list("---\ntype: concept\n---\nB\n", "topics", ["[[AI]]"])
+    assert added == "---\ntype: concept\ntopics:\n- '[[AI]]'\n---\nB\n"
+    assert frontmatter.set_list("No frontmatter\n", "topics", ["x"]) is None
+    assert frontmatter.set_list("---\nunclosed: 1\n", "topics", ["x"]) is None
