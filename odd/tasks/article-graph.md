@@ -30,7 +30,7 @@ Branch: `feat/video-knowledge-mcp`. Delivery: `ask-on-risk`. Test runner: `uv ru
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T1 | S1 | inline | done | — (vault only; backup `~/.local/share/video-knowledge-mcp/backups/Video Library.base.bak-20261203`) |
-| T2 | S2 | inline | done (live delegation not yet run) | e50459b |
+| T2 | S2 | inline | done | e50459b |
 | T3 | S3 | inline | done | ce7286a, 1a03697 |
 | T4 | S4 | inline + independent verifier (Risk item 1: edits existing notes) | done | 6d7d830, 1a03697 |
 
@@ -59,3 +59,6 @@ Route evidence: one sequential feature, no parallel units, so no writer trigger.
   - Not verified:
     - Base rendering in the Obsidian UI: Obsidian was not running.
     - Live Sonnet/Opus delegation: needs a new video.
+- **L4 (2026-12-03, live evidence):**
+  - The T3 Code video (job c07e5df438cd) was written with `draft_model: claude-sonnet-5-5` (standard tier).
+  - The user confirmed that the hub Bases render in Obsidian and that a long video was routed to Opus.
