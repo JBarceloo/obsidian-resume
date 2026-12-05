@@ -32,7 +32,11 @@ The bundled skill `skills/video-knowledge/SKILL.md` tells the agent the workflow
 
 ## Windows
 
-The same code runs natively on Windows 10/11. Only the file lock, the way child processes are stopped and the default folders differ, and they are chosen automatically. Use PowerShell:
+The same code runs natively on Windows 10/11. Only the file lock, the way child processes are stopped and the default folders differ, and they are chosen automatically. Use PowerShell.
+
+Before you start, you need:
+- [Obsidian](https://obsidian.md) with a vault.
+- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and signed in.
 
 1. Install the tools, then open a new terminal so they are on PATH:
    ```powershell
@@ -50,7 +54,15 @@ The same code runs natively on Windows 10/11. Only the file lock, the way child 
    New-Item -ItemType Directory -Force "$env:APPDATA\video-knowledge-mcp"
    Copy-Item examples\config.example.toml "$env:APPDATA\video-knowledge-mcp\config.toml"
    Copy-Item examples\env.example "$env:APPDATA\video-knowledge-mcp\.env"
-   notepad "$env:APPDATA\video-knowledge-mcp\.env"   # VIDEO_KNOWLEDGE_VAULT_PATH="C:\Users\you\Documents\Obsidian Vault"
+   notepad "$env:APPDATA\video-knowledge-mcp\.env"
+   ```
+   In the `.env` file, set the vault path and, optionally, a Gemini API key for videos without captions:
+   ```ini
+   VIDEO_KNOWLEDGE_VAULT_PATH="C:\Users\you\Documents\Obsidian Vault"
+   GEMINI_API_KEY=your-key-from-google-ai-studio
+   ```
+   Save the file, then check the setup and create the vault folders (see the `doctor` note below):
+   ```powershell
    uv run video-knowledge-mcp doctor
    uv run video-knowledge-mcp init-vault
    ```
@@ -61,9 +73,20 @@ The same code runs natively on Windows 10/11. Only the file lock, the way child 
    New-Item -ItemType Directory -Force "$HOME\.claude\skills"
    Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\video-knowledge"
    ```
-4. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
+4. Restart Claude Code, so it starts the new server, and paste a YouTube or X URL in the chat. The article appears in `Articles\` in your vault.
+5. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
+
+To update later, run `git pull` and then `uv sync` in `$HOME\obsidian-resume`, then restart Claude Code.
 
 Defaults on Windows: config and `.env` in `%APPDATA%\video-knowledge-mcp`, state and temporary audio in `%LOCALAPPDATA%\video-knowledge-mcp`. The `XDG_*` variables still override them. Keep the vault on an NTFS drive: new notes are created with hard links, which FAT/exFAT drives do not support.
+
+> [!NOTE]
+> Windows support has been checked with tests that simulate Windows, but not yet on a real Windows machine. Run `uv run video-knowledge-mcp doctor` before the first video:
+> - `[OK  ]` lines are ready.
+> - `[WARN]` lines are optional, for example whisper.cpp when you rely on captions or Gemini.
+> - Each `[FAIL]` line names what to fix: a missing tool on PATH, a wrong path in `config.toml` or `.env`, or a vault folder that does not exist.
+>
+> On Windows, `doctor` does not check the `.env` file permissions: Windows controls access through the user profile, not POSIX permission bits. If `doctor` itself crashes, or a video fails with a Windows-specific error, open an issue with the full output.
 
 ## How transcription works
 
