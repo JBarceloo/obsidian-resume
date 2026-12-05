@@ -21,9 +21,25 @@ Branch: `feat/windows-support`. Delivery: `ask-on-risk`. Test runner: `uv run py
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T1 | S1-S7 | inline (Risk item 4: write lock; item 6: Windows branches cannot run in this environment) | done | 6468ec1 |
-| T2 | S8 | inline | done | (T2 commit) |
+| T2 | S8 | inline | done | 930d270 + README fixes |
 
 ## Log
 
 - **L1 (2026-12-05, user, verbatim):** "How can I adapt the project for a friend that uses WIndows"
 - **L2 (2026-12-05, user, verbatim):** "Yes, are you doing something separate or adapting it so the code it is the same for both"
+- **L3 (evidence):**
+  - T1: `compat.IS_WINDOWS` selects the Windows or POSIX behaviour when the code runs.
+    - Lock: `MsvcrtLock` on Windows, `FcntlLock` elsewhere.
+    - Child processes on Windows: started with `CREATE_NO_WINDOW` and stopped with `taskkill /T /F` (absolute path), falling back to `kill()`.
+    - `which()` sends Windows paths to `shutil.which`, which applies PATHEXT.
+    - Default folders on Windows: `%APPDATA%` and `%LOCALAPPDATA%`.
+    - `doctor` skips the POSIX permission check on Windows, and the logs escape characters the console cannot encode.
+    - 16 new tests: the Windows branches use fakes and the flag; the POSIX ones run for real. 223 tests pass; ruff is clean.
+  - Independent verifier (sonnet): S1–S7 PASS (the Windows behaviour is inferred from the CPython and Win32 APIs, not run), S8 PARTIAL. Its two README findings are fixed:
+    - one `winget install` per package;
+    - create `.claude\skills` before copying the skill.
+  - Known limits:
+    - Not run on Windows yet: needs a real `doctor` run and one video.
+    - `_kill` blocks the event loop for up to 10 s while taskkill runs (timeout or cancel only).
+    - On Python 3.12.0, `shutil.which` ignores PATHEXT for a full path without an extension; uv installs a newer Python by default.
+    - Replacing a note marked read-only fails on Windows.

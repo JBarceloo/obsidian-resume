@@ -36,7 +36,11 @@ The same code runs natively on Windows 10/11. Only the file lock, the way child 
 
 1. Install the tools, then open a new terminal so they are on PATH:
    ```powershell
-   winget install astral-sh.uv yt-dlp.yt-dlp Gyan.FFmpeg OpenJS.NodeJS.LTS Git.Git
+   winget install astral-sh.uv
+   winget install yt-dlp.yt-dlp
+   winget install Gyan.FFmpeg
+   winget install OpenJS.NodeJS.LTS
+   winget install Git.Git
    ```
 2. Get the project and create the config files:
    ```powershell
@@ -54,7 +58,8 @@ The same code runs natively on Windows 10/11. Only the file lock, the way child 
 3. Register the server and install the skill (copy it: symlinks need administrator rights on Windows):
    ```powershell
    claude mcp add --scope user --transport stdio video-knowledge -- (Get-Command uv).Source --directory "$HOME\obsidian-resume" run --frozen video-knowledge-mcp
-   Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\"
+   New-Item -ItemType Directory -Force "$HOME\.claude\skills"
+   Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\video-knowledge"
    ```
 4. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
 
