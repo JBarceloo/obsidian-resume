@@ -11,7 +11,7 @@ max_download_size_mb = 1500
 job_timeout_seconds = 1800
 
 [vault]
-path = "~/Documentos/Obsidian Vault"   # or VIDEO_KNOWLEDGE_VAULT_PATH
+# path = "~/Documentos/Obsidian Vault" # prefer VIDEO_KNOWLEDGE_VAULT_PATH in the .env file
 articles_dir = "Articles"
 transcripts_dir = "Sources/Transcripts"
 knowledge_dir = "Knowledge"             # concept notes, one subfolder per topic

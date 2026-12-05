@@ -4,7 +4,9 @@ Sources, in increasing priority:
 
 1. Built-in defaults (this module).
 2. TOML file: ``$VIDEO_KNOWLEDGE_CONFIG`` or ``~/.config/video-knowledge-mcp/config.toml``.
-3. Environment overrides: ``VIDEO_KNOWLEDGE_VAULT_PATH``, ``VIDEO_KNOWLEDGE_LOG_LEVEL``.
+3. ``VIDEO_KNOWLEDGE_VAULT_PATH`` from the dotenv file below (the recommended place for
+   the vault path).
+4. Environment overrides: ``VIDEO_KNOWLEDGE_VAULT_PATH``, ``VIDEO_KNOWLEDGE_LOG_LEVEL``.
 
 Secrets never live in the TOML file. Provider keys are read from the process
 environment or from a dotenv file (``$VIDEO_KNOWLEDGE_ENV_FILE`` or
@@ -224,8 +226,8 @@ class Settings(_Section):
                 ErrorCode.VAULT_NOT_CONFIGURED,
                 "No Obsidian vault is configured.",
                 recovery=(
-                    "Set [vault].path in config.toml or the VIDEO_KNOWLEDGE_VAULT_PATH "
-                    "environment variable, then restart the MCP server."
+                    "Set VIDEO_KNOWLEDGE_VAULT_PATH in ~/.config/video-knowledge-mcp/.env "
+                    "(or [vault].path in config.toml), then restart the MCP server."
                 ),
                 stage=Stage.CONFIGURATION,
             )
@@ -233,7 +235,7 @@ class Settings(_Section):
             raise VideoKnowledgeError(
                 ErrorCode.VAULT_NOT_CONFIGURED,
                 "The configured vault path does not exist or is not a directory.",
-                recovery="Fix [vault].path in config.toml.",
+                recovery="Fix VIDEO_KNOWLEDGE_VAULT_PATH in the .env file (or [vault].path).",
                 stage=Stage.CONFIGURATION,
             )
         return path
@@ -293,17 +295,19 @@ def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings
             stage=Stage.CONFIGURATION,
         ) from exc
 
-    vault_override = os.environ.get("VIDEO_KNOWLEDGE_VAULT_PATH")
-    if vault_override:
-        settings.vault.path = Path(vault_override).expanduser()
-    level_override = os.environ.get("VIDEO_KNOWLEDGE_LOG_LEVEL")
-    if level_override and level_override.upper() in {"DEBUG", "INFO", "WARNING", "ERROR"}:
-        settings.app.log_level = level_override.upper()  # type: ignore[assignment]
-
     env_file = Path(
         os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or (default_config_dir() / ".env")
     ).expanduser()
     if env_file.is_file():
         settings._secrets = parse_dotenv(env_file.read_text(encoding="utf-8"))
+
+    vault_override = os.environ.get("VIDEO_KNOWLEDGE_VAULT_PATH") or settings._secrets.get(
+        "VIDEO_KNOWLEDGE_VAULT_PATH"
+    )
+    if vault_override:
+        settings.vault.path = Path(os.path.expandvars(vault_override)).expanduser()
+    level_override = os.environ.get("VIDEO_KNOWLEDGE_LOG_LEVEL")
+    if level_override and level_override.upper() in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+        settings.app.log_level = level_override.upper()  # type: ignore[assignment]
     settings._config_path = path if path.is_file() else None
     return settings

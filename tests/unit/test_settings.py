@@ -29,6 +29,18 @@ def test_toml_and_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert load_settings(config).vault.path == tmp_path
 
 
+def test_vault_path_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('[vault]\npath = "~/FromToml"\n', encoding="utf-8")
+    env_file = tmp_path / ".env"
+    env_file.write_text('VIDEO_KNOWLEDGE_VAULT_PATH="~/Mi Vault"\n', encoding="utf-8")
+    monkeypatch.setenv("VIDEO_KNOWLEDGE_ENV_FILE", str(env_file))
+    assert load_settings(tmp_path / "missing.toml").vault.path == Path.home() / "Mi Vault"
+    assert load_settings(config).vault.path == Path.home() / "Mi Vault"  # .env beats TOML
+    monkeypatch.setenv("VIDEO_KNOWLEDGE_VAULT_PATH", str(tmp_path))
+    assert load_settings(config).vault.path == tmp_path  # the process environment wins
+
+
 def test_unknown_keys_are_rejected(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text("[vault]\npaht = '/x'\n", encoding="utf-8")

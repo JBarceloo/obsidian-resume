@@ -49,7 +49,7 @@ async def collect_checks(settings: Settings) -> list[Check]:
 
     vault = settings.vault.path
     if vault is None:
-        add(Check("vault", "fail", "[vault].path is not set"))
+        add(Check("vault", "fail", "vault path is not set (VIDEO_KNOWLEDGE_VAULT_PATH in .env)"))
     elif not vault.is_dir():
         add(Check("vault", "fail", f"{vault} does not exist"))
     elif not os.access(vault, os.W_OK):

@@ -14,7 +14,9 @@ Paste a YouTube or X video URL into Claude Code or Antigravity and get back a co
    cd ~/Dev/obsidian-resume
    uv sync
    mkdir -p ~/.config/video-knowledge-mcp
-   cp examples/config.example.toml ~/.config/video-knowledge-mcp/config.toml   # set [vault].path
+   cp examples/config.example.toml ~/.config/video-knowledge-mcp/config.toml
+   cp examples/env.example ~/.config/video-knowledge-mcp/.env   # set VIDEO_KNOWLEDGE_VAULT_PATH
+   chmod 600 ~/.config/video-knowledge-mcp/.env
    uv run video-knowledge-mcp doctor
    uv run video-knowledge-mcp init-vault   # creates missing folders and the Video Library base
    ```
@@ -91,7 +93,7 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 
 ## Configuration
 
-`~/.config/video-knowledge-mcp/config.toml` (or `VIDEO_KNOWLEDGE_CONFIG`); every option is documented in `examples/config.example.toml`. Environment overrides: `VIDEO_KNOWLEDGE_VAULT_PATH`, `VIDEO_KNOWLEDGE_LOG_LEVEL`, `VIDEO_KNOWLEDGE_ENV_FILE`.
+`~/.config/video-knowledge-mcp/config.toml` (or `VIDEO_KNOWLEDGE_CONFIG`); every option is documented in `examples/config.example.toml`. The vault path goes in `~/.config/video-knowledge-mcp/.env` as `VIDEO_KNOWLEDGE_VAULT_PATH="~/path/to/vault"` (see `examples/env.example`); it overrides `[vault].path`. Environment overrides: `VIDEO_KNOWLEDGE_VAULT_PATH`, `VIDEO_KNOWLEDGE_LOG_LEVEL`, `VIDEO_KNOWLEDGE_ENV_FILE`.
 
 ## MCP tools
 
