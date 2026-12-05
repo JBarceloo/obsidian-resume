@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
+from . import compat
 from .errors import Stage, VideoKnowledgeError
 from .procs import run_command, which
 from .settings import Settings, default_config_dir
@@ -96,8 +97,9 @@ async def collect_checks(settings: Settings) -> list[Check]:
 
     env_file = Path(os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or default_config_dir() / ".env")
     if env_file.is_file():
+        # POSIX permission bits mean nothing on Windows (access is set by ACLs).
         mode = env_file.stat().st_mode
-        loose = bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
+        loose = not compat.IS_WINDOWS and bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
         add(
             Check(
                 ".env",

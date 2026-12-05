@@ -7,10 +7,12 @@ import contextlib
 import logging
 import os
 import shutil
+import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import compat
 from .errors import ErrorCode, Stage, VideoKnowledgeError
 
 logger = logging.getLogger(__name__)
@@ -37,9 +39,16 @@ class CommandResult:
 
 
 def which(binary: str) -> str | None:
-    """Resolve a binary from an absolute path or PATH."""
-    if os.sep in binary:
+    """Resolve a binary from a path (``~`` expanded) or from PATH.
+
+    On Windows both separators count as a path, and ``shutil.which`` applies
+    PATHEXT, so a configured ``whisper-cli`` also finds ``whisper-cli.exe``.
+    """
+    separators = ("/", "\\") if compat.IS_WINDOWS else (os.sep,)
+    if any(sep in binary for sep in separators):
         path = Path(binary).expanduser()
+        if compat.IS_WINDOWS:
+            return shutil.which(str(path))
         return str(path) if path.is_file() and os.access(path, os.X_OK) else None
     return shutil.which(binary)
 
@@ -112,8 +121,8 @@ async def run_command(
         stderr=asyncio.subprocess.PIPE,
         cwd=str(cwd) if cwd else None,
         env=dict(env) if env is not None else child_env(),
-        start_new_session=True,
         limit=_MAX_CAPTURE_BYTES,
+        **spawn_options(),
     )
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
@@ -134,8 +143,38 @@ async def run_command(
     return CommandResult(process.returncode or 0, stdout or b"", stderr or b"")
 
 
+def _taskkill() -> str:
+    """Absolute path, so a taskkill.exe planted in the working directory is never run."""
+    root = os.environ.get("SYSTEMROOT") or "C:\\Windows"
+    return str(Path(root) / "System32" / "taskkill.exe")
+
+
+def spawn_options() -> dict[str, object]:
+    """Own process group on POSIX (killed as a whole); no console window on Windows."""
+    if compat.IS_WINDOWS:
+        return {"creationflags": compat.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
+
+
 def _kill(process: asyncio.subprocess.Process) -> None:
+    """Kill the child and everything it started (yt-dlp runs ffmpeg, for example)."""
     if process.returncode is not None:
+        return
+    if compat.IS_WINDOWS:
+        try:
+            done = subprocess.run(
+                [_taskkill(), "/PID", str(process.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=10,
+                check=False,
+                creationflags=compat.CREATE_NO_WINDOW,
+            )
+            if done.returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.kill()
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, 9)

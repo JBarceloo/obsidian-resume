@@ -1,0 +1,29 @@
+# Windows support: one codebase for Linux and Windows
+
+Objective: make the server run natively on Windows without a separate version. Only the platform-specific spots branch on the OS, and Linux behaviour is unchanged.
+Branch: `feat/windows-support`. Delivery: `ask-on-risk`. Test runner: `uv run pytest`.
+
+## Specs
+
+- **S1** — "How can I adapt the project for a friend that uses WIndows" / "Yes, are you doing something separate or adapting it so the code it is the same for both". Answer given: the same code for both. One `compat.IS_WINDOWS` flag selects the platform-specific behaviour.
+- **S2** — The vault write lock works on Windows: `msvcrt.locking` on Windows, `fcntl.flock` elsewhere. The module imports on both systems.
+- **S3** — Child processes (yt-dlp, ffmpeg, whisper.cpp) are stopped on timeout or cancel.
+  - On Windows: kill the whole tree (`taskkill /T /F`, falling back to `kill()`), started without a console window.
+  - Elsewhere: a new session plus `killpg`, as today.
+- **S4** — Configured binaries resolve on Windows: paths with `/` or `\`, `~` and executables without `.exe` (PATHEXT).
+- **S5** — On Windows the default folders are `%APPDATA%\video-knowledge-mcp` (config and `.env`) and `%LOCALAPPDATA%\video-knowledge-mcp\{data,cache}`. XDG variables still override them, and Linux keeps its current XDG defaults.
+- **S6** — `doctor` does not report the `.env` as readable by others on Windows, where POSIX permissions do not apply. Error messages name the real config folder.
+- **S7** — Logging to stderr never fails on a non-UTF-8 console.
+- **S8** — The README has a Windows setup section.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S1-S7 | inline (Risk item 4: write lock; item 6: Windows branches cannot run in this environment) | done | (T1 commit) |
+| T2 | S8 | inline | pending | |
+
+## Log
+
+- **L1 (2026-12-05, user, verbatim):** "How can I adapt the project for a friend that uses WIndows"
+- **L2 (2026-12-05, user, verbatim):** "Yes, are you doing something separate or adapting it so the code it is the same for both"

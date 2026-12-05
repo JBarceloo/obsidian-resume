@@ -23,6 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
+from . import compat
 from .errors import ErrorCode, Stage, VideoKnowledgeError
 
 APP_DIR_NAME = "video-knowledge-mcp"
@@ -45,15 +46,28 @@ def _xdg(var: str, fallback: str) -> Path:
     return Path(value) if value else Path.home() / fallback
 
 
+def _windows_dir(var: str, fallback: str) -> Path:
+    value = os.environ.get(var)
+    return Path(value) if value else Path.home() / fallback
+
+
+# XDG variables win everywhere. Without them, Windows uses %APPDATA% (config,
+# roams with the profile) and %LOCALAPPDATA% (state and cache, machine-local).
 def default_config_dir() -> Path:
+    if compat.IS_WINDOWS and not os.environ.get("XDG_CONFIG_HOME"):
+        return _windows_dir("APPDATA", "AppData/Roaming") / APP_DIR_NAME
     return _xdg("XDG_CONFIG_HOME", ".config") / APP_DIR_NAME
 
 
 def default_data_dir() -> Path:
+    if compat.IS_WINDOWS and not os.environ.get("XDG_DATA_HOME"):
+        return _windows_dir("LOCALAPPDATA", "AppData/Local") / APP_DIR_NAME / "data"
     return _xdg("XDG_DATA_HOME", ".local/share") / APP_DIR_NAME
 
 
 def default_cache_dir() -> Path:
+    if compat.IS_WINDOWS and not os.environ.get("XDG_CACHE_HOME"):
+        return _windows_dir("LOCALAPPDATA", "AppData/Local") / APP_DIR_NAME / "cache"
     return _xdg("XDG_CACHE_HOME", ".cache") / APP_DIR_NAME
 
 
@@ -226,7 +240,7 @@ class Settings(_Section):
                 ErrorCode.VAULT_NOT_CONFIGURED,
                 "No Obsidian vault is configured.",
                 recovery=(
-                    "Set VIDEO_KNOWLEDGE_VAULT_PATH in ~/.config/video-knowledge-mcp/.env "
+                    f"Set VIDEO_KNOWLEDGE_VAULT_PATH in {default_config_dir() / '.env'} "
                     "(or [vault].path in config.toml), then restart the MCP server."
                 ),
                 stage=Stage.CONFIGURATION,

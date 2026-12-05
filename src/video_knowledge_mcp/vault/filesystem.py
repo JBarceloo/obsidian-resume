@@ -2,8 +2,9 @@
 
 Writes are atomic (temporary file in the same directory, fsync, then
 ``os.link`` for creates or ``os.replace`` for updates) and serialized per path
-with an in-process lock plus an ``fcntl`` lock file outside the vault, so two
-MCP servers (e.g. Claude Code and Antigravity) never interleave edits.
+with an in-process lock plus a lock file outside the vault (``fcntl.flock`` on
+POSIX, ``msvcrt.locking`` on Windows), so two MCP servers (e.g. Claude Code and
+Antigravity) never interleave edits.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
-import fcntl
 import hashlib
 import os
 import tempfile
@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from .. import compat
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from . import frontmatter
 from .paths import VaultPaths
@@ -27,6 +28,58 @@ from .paths import VaultPaths
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class FcntlLock:
+    """POSIX advisory lock on a whole lock file."""
+
+    def __init__(self, fcntl: Any) -> None:
+        self._fcntl = fcntl
+
+    def try_lock(self, fd: int) -> bool:
+        try:
+            self._fcntl.flock(fd, self._fcntl.LOCK_EX | self._fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EAGAIN, errno.EACCES):
+                raise
+            return False
+        return True
+
+    def unlock(self, fd: int) -> None:
+        self._fcntl.flock(fd, self._fcntl.LOCK_UN)
+
+
+class MsvcrtLock:
+    """Windows lock on the first byte of a lock file (``msvcrt.locking``)."""
+
+    _BUSY = (errno.EACCES, errno.EDEADLK)
+
+    def __init__(self, msvcrt: Any) -> None:
+        self._msvcrt = msvcrt
+
+    def try_lock(self, fd: int) -> bool:
+        os.lseek(fd, 0, os.SEEK_SET)  # msvcrt locks from the current offset
+        try:
+            self._msvcrt.locking(fd, self._msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno not in self._BUSY:
+                raise
+            return False
+        return True
+
+    def unlock(self, fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        self._msvcrt.locking(fd, self._msvcrt.LK_UNLCK, 1)
+
+
+def _file_lock() -> FcntlLock | MsvcrtLock:
+    if compat.IS_WINDOWS:
+        import msvcrt
+
+        return MsvcrtLock(msvcrt)
+    import fcntl
+
+    return FcntlLock(fcntl)
 
 
 @dataclass(frozen=True)
@@ -140,16 +193,15 @@ class FilesystemVault:
         local = self._locks.setdefault(key, asyncio.Lock())
         async with local:
             lock_path = self._lock_dir / (hashlib.sha1(key.encode()).hexdigest() + ".lock")  # noqa: S324
+            file_lock = _file_lock()
             fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            locked = False
             try:
                 for _ in range(200):
-                    try:
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if file_lock.try_lock(fd):
+                        locked = True
                         break
-                    except OSError as exc:
-                        if exc.errno not in (errno.EAGAIN, errno.EACCES):
-                            raise
-                        await asyncio.sleep(0.05)
+                    await asyncio.sleep(0.05)
                 else:
                     raise VideoKnowledgeError(
                         ErrorCode.CONFLICT,
@@ -159,8 +211,9 @@ class FilesystemVault:
                     )
                 yield
             finally:
-                with contextlib.suppress(OSError):
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                if locked:
+                    with contextlib.suppress(OSError):
+                        file_lock.unlock(fd)
                 os.close(fd)
 
     def _temp_file(self, directory: Path, content: str) -> Path:

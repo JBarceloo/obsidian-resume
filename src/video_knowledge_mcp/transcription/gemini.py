@@ -21,7 +21,7 @@ from typing import Any
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..models import TranscriptResult, TranscriptSegment
-from ..settings import Settings
+from ..settings import Settings, default_config_dir
 from ..video.media import AudioChunk, MediaProcessor
 from .base import MediaAsset, ProviderStatus
 
@@ -136,8 +136,7 @@ class GeminiTranscriptionProvider:
             raise VideoKnowledgeError(
                 ErrorCode.PROVIDER_UNAVAILABLE,
                 f"Gemini is not configured ({self._cfg.api_key_env} missing or disabled).",
-                recovery="Add the key to ~/.config/video-knowledge-mcp/.env or use strategy "
-                "'local'.",
+                recovery=f"Add the key to {default_config_dir() / '.env'} or use strategy 'local'.",
                 stage=Stage.PROVIDER,
             )
         client = self._client_factory(key)
