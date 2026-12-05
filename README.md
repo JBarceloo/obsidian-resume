@@ -30,6 +30,36 @@ Paste a YouTube or X video URL into Claude Code or Antigravity and get back a co
 
 The bundled skill `skills/video-knowledge/SKILL.md` tells the agent the workflow. Link it into your shared skills folder: `ln -s ~/Dev/obsidian-resume/skills/video-knowledge ~/.agents/skills/video-knowledge` (then into `~/.claude/skills/` and `~/.gemini/skills/` if those folders are not already linked).
 
+## Windows
+
+The same code runs natively on Windows 10/11. Only the file lock, the way child processes are stopped and the default folders differ, and they are chosen automatically. Use PowerShell:
+
+1. Install the tools, then open a new terminal so they are on PATH:
+   ```powershell
+   winget install astral-sh.uv yt-dlp.yt-dlp Gyan.FFmpeg OpenJS.NodeJS.LTS Git.Git
+   ```
+2. Get the project and create the config files:
+   ```powershell
+   git clone https://github.com/JBarceloo/obsidian-resume "$HOME\obsidian-resume"
+   cd "$HOME\obsidian-resume"
+   uv sync
+   New-Item -ItemType Directory -Force "$env:APPDATA\video-knowledge-mcp"
+   Copy-Item examples\config.example.toml "$env:APPDATA\video-knowledge-mcp\config.toml"
+   Copy-Item examples\env.example "$env:APPDATA\video-knowledge-mcp\.env"
+   notepad "$env:APPDATA\video-knowledge-mcp\.env"   # VIDEO_KNOWLEDGE_VAULT_PATH="C:\Users\you\Documents\Obsidian Vault"
+   uv run video-knowledge-mcp doctor
+   uv run video-knowledge-mcp init-vault
+   ```
+   In `config.toml`, write Windows paths in single quotes (`'C:\tools\whisper\whisper-cli.exe'`) or with forward slashes. In the `.env` file, double quotes are fine.
+3. Register the server and install the skill (copy it: symlinks need administrator rights on Windows):
+   ```powershell
+   claude mcp add --scope user --transport stdio video-knowledge -- (Get-Command uv).Source --directory "$HOME\obsidian-resume" run --frozen video-knowledge-mcp
+   Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\"
+   ```
+4. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
+
+Defaults on Windows: config and `.env` in `%APPDATA%\video-knowledge-mcp`, state and temporary audio in `%LOCALAPPDATA%\video-knowledge-mcp`. The `XDG_*` variables still override them. Keep the vault on an NTFS drive: new notes are created with hard links, which FAT/exFAT drives do not support.
+
 ## How transcription works
 
 The agent model writes the article. It never transcribes: Claude Code and Antigravity are clients, not transcription providers.

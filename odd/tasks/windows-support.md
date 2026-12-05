@@ -20,8 +20,8 @@ Branch: `feat/windows-support`. Delivery: `ask-on-risk`. Test runner: `uv run py
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1-S7 | inline (Risk item 4: write lock; item 6: Windows branches cannot run in this environment) | done | (T1 commit) |
-| T2 | S8 | inline | pending | |
+| T1 | S1-S7 | inline (Risk item 4: write lock; item 6: Windows branches cannot run in this environment) | done | 6468ec1 |
+| T2 | S8 | inline | done | (T2 commit) |
 
 ## Log
 
