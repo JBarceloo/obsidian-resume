@@ -3,18 +3,46 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import sys
 from pathlib import Path
 
 
 def make_fake_binary(directory: Path, name: str, script_body: str) -> Path:
-    """Create an executable Python script named ``name`` in ``directory``."""
+    """Create an executable Python script named ``name`` in ``directory``.
+
+    Windows ignores shebangs, so there a ``name.cmd`` launcher sits next to the
+    script: ``shutil.which`` (PATHEXT) resolves ``name`` to it. The returned path
+    is still the script, so tests can read or edit it.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / name
     path.write_text(f"#!{sys.executable}\n{script_body}", encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    if os.name == "nt":
+        # %~dpn0: the launcher's own path without ".cmd", i.e. the script.
+        launcher = f'@"{sys.executable}" "%~dpn0" %*\r\n'
+        (directory / f"{name}.cmd").write_text(launcher, encoding="utf-8")
     return path
+
+
+def fake_script_for(program: str) -> Path | None:
+    """The script behind a Windows ``.cmd`` launcher made by ``make_fake_binary``.
+
+    Tests run it as ``python script`` (see conftest) instead of through the
+    launcher: Windows starts a ``.cmd`` via cmd.exe, which would parse arguments
+    such as ``best[height<=480]`` as a redirection.
+    """
+    launcher = Path(program)
+    if launcher.suffix.lower() != ".cmd":
+        return None
+    script = launcher.with_suffix("")
+    if not script.is_file():
+        return None
+    with script.open(encoding="utf-8") as handle:
+        is_fake = handle.readline().rstrip("\n") == f"#!{sys.executable}"
+    return script if is_fake else None
 
 
 def fake_ytdlp(
@@ -45,7 +73,7 @@ def fake_ytdlp(
 import json, sys, pathlib
 cfg = json.loads({json.dumps(json.dumps(payload))})
 argv = sys.argv[1:]
-with open(cfg["log"], "a") as fh:
+with open(cfg["log"], "a", encoding="utf-8") as fh:
     fh.write(json.dumps(argv) + "\\n")
 if cfg["stderr"]:
     sys.stderr.write(cfg["stderr"])
@@ -59,7 +87,7 @@ elif "--write-subs" in argv or "--write-auto-subs" in argv:
     template = pathlib.Path(opt("-o"))
     lang = opt("--sub-langs")
     for ext, text in cfg["captions"].items():
-        (template.parent / f"captions.{{lang}}.{{ext}}").write_text(text)
+        (template.parent / f"captions.{{lang}}.{{ext}}").write_text(text, encoding="utf-8")
         break
 else:
     template = pathlib.Path(opt("-o"))
@@ -74,4 +102,5 @@ def read_argv_log(directory: Path) -> list[list[str]]:
     log = directory / "argv.log"
     if not log.exists():
         return []
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    lines = log.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]

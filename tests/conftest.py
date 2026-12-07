@@ -1,13 +1,34 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
 from video_knowledge_mcp.settings import Settings
 
+from .fakes import fake_script_for
+
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _run_fake_binaries_without_cmd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows: start fake binaries as ``python script``, never through cmd.exe."""
+    if os.name != "nt":
+        return
+    real_exec = asyncio.create_subprocess_exec
+
+    async def exec_fakes_directly(program, *args, **kwargs):  # type: ignore[no-untyped-def]
+        script = fake_script_for(str(program))
+        if script is not None:
+            return await real_exec(sys.executable, str(script), *args, **kwargs)
+        return await real_exec(program, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_fakes_directly)
 
 
 @pytest.fixture(autouse=True)

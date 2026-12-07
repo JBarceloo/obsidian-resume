@@ -27,6 +27,16 @@ def _code(exc_info: pytest.ExceptionInfo[VideoKnowledgeError]) -> ErrorCode:
     return exc_info.value.code
 
 
+def _symlink(link: Path, target: Path, *, is_dir: bool = False) -> None:
+    """Create a symlink, or skip: Windows needs Developer Mode or admin rights for it."""
+    try:
+        link.symlink_to(target, target_is_directory=is_dir)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            pytest.skip("symlinks need Developer Mode or admin rights on Windows")
+        raise
+
+
 # ----------------------------------------------------------------- names
 @pytest.mark.parametrize(
     ("title", "expected"),
@@ -80,7 +90,7 @@ def test_paths_normalize_backslashes_and_dots(vault: Path) -> None:
 def test_symlinked_folder_outside_vault_is_rejected(vault: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
-    (vault / "escape").symlink_to(outside, target_is_directory=True)
+    _symlink(vault / "escape", outside, is_dir=True)
     with pytest.raises(VideoKnowledgeError) as exc_info:
         VaultPaths(vault).resolve("escape/new/note.md", for_write=True)
     assert _code(exc_info) == ErrorCode.PATH_REJECTED
@@ -89,14 +99,14 @@ def test_symlinked_folder_outside_vault_is_rejected(vault: Path, tmp_path: Path)
 def test_symlinked_note_outside_vault_is_rejected(vault: Path, tmp_path: Path) -> None:
     secret = tmp_path / "secret.md"
     secret.write_text("secret")
-    (vault / "link.md").symlink_to(secret)
+    _symlink(vault / "link.md", secret)
     with pytest.raises(VideoKnowledgeError):
         VaultPaths(vault).resolve("link.md")
 
 
 def test_never_writes_through_internal_symlink(vault: Path) -> None:
     (vault / "real.md").write_text("x")
-    (vault / "alias.md").symlink_to(vault / "real.md")
+    _symlink(vault / "alias.md", vault / "real.md")
     paths = VaultPaths(vault)
     assert paths.resolve("alias.md").name == "alias.md"  # reading is fine
     with pytest.raises(VideoKnowledgeError):
@@ -251,7 +261,11 @@ def test_iter_note_paths_skips_protected_and_escaping(
     (vault / "Private" / "d.md").write_text("d")
     outside = tmp_path / "outside.md"
     outside.write_text("o")
-    os.symlink(outside, vault / "escape.md")
+    try:
+        os.symlink(outside, vault / "escape.md")
+    except OSError as exc:  # Windows without Developer Mode: still check the rest
+        if getattr(exc, "winerror", None) != 1314:
+            raise
     assert sorted(fs.iter_note_paths()) == ["a.md", "sub/b.md"]
 
 
@@ -273,7 +287,7 @@ def test_index_resolution_and_links(fs: FilesystemVault, vault: Path) -> None:
     )
     (vault / "Proyectos").mkdir()
     (vault / "Proyectos" / "Index.md").write_text("# Index\n[[Agent Memory]]\n")
-    (vault / "Index.md").write_text("---\ntitle: Índice general\n---\n")
+    (vault / "Index.md").write_text("---\ntitle: Índice general\n---\n", encoding="utf-8")
     index = VaultIndex(fs)
     index.refresh()
     assert [r.path for r in index.resolve("memoria de AGENTES")] == ["Knowledge/AI/Agent Memory.md"]
@@ -325,6 +339,7 @@ def test_dashboard_is_created_once(settings, vault: Path) -> None:
 
     rel = ensure_dashboard(settings)
     assert rel == "Dashboards/Video Library.base"
+    assert b"\r\n" not in (vault / rel).read_bytes()  # same bytes on every OS
     data = yaml.safe_load((vault / rel).read_text(encoding="utf-8"))
     names = [v["name"] for v in data["views"]]
     assert "Pendientes de revisión" in names and "Posibles contradicciones" in names
@@ -344,11 +359,11 @@ def test_frontmatter_never_emits_yaml_aliases() -> None:
 
 # ------------------------------------------------- verifier regressions
 def test_symlink_into_protected_folder_is_rejected(vault: Path) -> None:
-    (vault / "toobs").symlink_to(vault / ".obsidian", target_is_directory=True)
+    _symlink(vault / "toobs", vault / ".obsidian", is_dir=True)
     with pytest.raises(VideoKnowledgeError):
         VaultPaths(vault).resolve("toobs/x.md", for_write=True)
     (vault / ".obsidian" / "app.md").write_text("x")
-    (vault / "app-link.md").symlink_to(vault / ".obsidian" / "app.md")
+    _symlink(vault / "app-link.md", vault / ".obsidian" / "app.md")
     with pytest.raises(VideoKnowledgeError):
         VaultPaths(vault).resolve("app-link.md")
 

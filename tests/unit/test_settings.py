@@ -78,6 +78,7 @@ def test_binary_paths_expand_home(monkeypatch) -> None:
     from video_knowledge_mcp.settings import Settings
 
     monkeypatch.setenv("HOME", "/home/someone")
+    monkeypatch.setenv("USERPROFILE", "/home/someone")  # what ~ uses on a Windows host
     settings = Settings.model_validate(
         {
             "providers": {"whisper_cpp": {"binary": "~/bin/whisper-cli"}},
@@ -86,6 +87,16 @@ def test_binary_paths_expand_home(monkeypatch) -> None:
     )
     assert settings.providers.whisper_cpp.binary == "/home/someone/bin/whisper-cli"
     assert settings.extractor.binary == "yt-dlp"
+
+
+def test_backslash_binary_paths_expand_variables(monkeypatch) -> None:
+    from video_knowledge_mcp.settings import Settings
+
+    monkeypatch.setenv("TOOLS_DIR", "C:\\tools")
+    settings = Settings.model_validate(
+        {"providers": {"whisper_cpp": {"binary": "$TOOLS_DIR\\whisper\\whisper-cli.exe"}}}
+    )
+    assert settings.providers.whisper_cpp.binary == "C:\\tools\\whisper\\whisper-cli.exe"
 
 
 def test_tracebacks_and_bearer_tokens_are_redacted() -> None:
