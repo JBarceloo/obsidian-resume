@@ -163,7 +163,7 @@ def ensure_dashboard(settings: Settings) -> str | None:
     target = paths.resolve(rel, for_write=True, suffixes=(".base",))  # re-check after mkdir
     fd, temp = tempfile.mkstemp(prefix=".vk-", suffix=".tmp", dir=target.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:  # LF on Windows too
             handle.write(DASHBOARD_TEMPLATE)
         os.link(temp, target)  # never clobbers a dashboard created meanwhile
     except FileExistsError:

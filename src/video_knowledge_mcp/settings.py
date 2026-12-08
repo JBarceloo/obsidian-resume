@@ -30,8 +30,12 @@ APP_DIR_NAME = "video-knowledge-mcp"
 
 
 def _expand_binary(value: object) -> object:
-    """Expand ``~`` and variables in binary paths; bare names stay PATH lookups."""
-    if isinstance(value, str) and ("/" in value or value.startswith("~")):
+    """Expand ``~`` and variables in binary paths; bare names stay PATH lookups.
+
+    A backslash also marks a path, so Windows paths such as
+    ``%LOCALAPPDATA%\\whisper\\whisper-cli.exe`` are expanded too.
+    """
+    if isinstance(value, str) and ("/" in value or "\\" in value or value.startswith("~")):
         return os.path.expanduser(os.path.expandvars(value.strip()))
     return value
 

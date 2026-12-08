@@ -59,8 +59,9 @@ require_approval_for_existing_note_edits = false
 managed_section_heading = "Vídeos y documentos relacionados"
 
 [storage]
-# Must stay outside the vault (doctor checks it).
-state_db = "~/.local/share/video-knowledge-mcp/state.db"
-temp_dir = "~/.cache/video-knowledge-mcp"
+# Must stay outside the vault (doctor checks it). Leave them commented to use the
+# defaults: ~/.local/share and ~/.cache (XDG) on Linux, %LOCALAPPDATA% on Windows.
+# state_db = "~/.local/share/video-knowledge-mcp/state.db"
+# temp_dir = "~/.cache/video-knowledge-mcp"
 keep_audio_days = 0
 keep_failed_jobs_days = 7

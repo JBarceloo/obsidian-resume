@@ -200,10 +200,15 @@ def test_windows_binary_paths_go_through_shutil_which(
     monkeypatch.setattr(compat, "IS_WINDOWS", True)
     seen: list[str] = []
     monkeypatch.setattr(procs.shutil, "which", lambda cmd: seen.append(cmd) or cmd)
-    assert procs.which("C:\\tools\\whisper-cli") == "C:\\tools\\whisper-cli"
-    assert procs.which("C:/tools/whisper-cli") == "C:/tools/whisper-cli"
+    # Compared as Paths: on a real Windows host Path() turns "/" into "\\".
+    for configured in ("C:\\tools\\whisper-cli", "C:/tools/whisper-cli"):
+        assert Path(procs.which(configured) or "") == Path(configured)
     assert procs.which("yt-dlp") == "yt-dlp"
-    assert seen == ["C:\\tools\\whisper-cli", "C:/tools/whisper-cli", "yt-dlp"]
+    assert [Path(cmd) for cmd in seen[:2]] == [
+        Path("C:\\tools\\whisper-cli"),
+        Path("C:/tools/whisper-cli"),
+    ]
+    assert seen[2] == "yt-dlp"
 
 
 # ------------------------------------------------------------ default folders
@@ -229,6 +234,7 @@ def test_posix_default_folders_are_unchanged(
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on a Windows host
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
     assert default_config_dir() == tmp_path / ".config" / "video-knowledge-mcp"
     assert default_data_dir() == tmp_path / ".local" / "share" / "video-knowledge-mcp"

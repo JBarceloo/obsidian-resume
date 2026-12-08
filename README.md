@@ -69,10 +69,11 @@ Before you start, you need:
    In `config.toml`, write Windows paths in single quotes (`'C:\tools\whisper\whisper-cli.exe'`) or with forward slashes. In the `.env` file, double quotes are fine.
 3. Register the server and install the skill (copy it: symlinks need administrator rights on Windows):
    ```powershell
-   claude mcp add --scope user --transport stdio video-knowledge -- (Get-Command uv).Source --directory "$HOME\obsidian-resume" run --frozen video-knowledge-mcp
+   claude mcp add --scope user --transport stdio video-knowledge '--' (Get-Command uv).Source --directory "$HOME\obsidian-resume" run --frozen video-knowledge-mcp
    New-Item -ItemType Directory -Force "$HOME\.claude\skills"
    Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\video-knowledge"
    ```
+   Keep `'--'` in quotes: when Claude Code was installed with npm, `claude` is a PowerShell script, and PowerShell drops a bare `--` before it reaches it (`claude` then fails with `unknown option '--directory'`).
 4. Restart Claude Code, so it starts the new server, and paste a YouTube or X URL in the chat. The article appears in `Articles\` in your vault.
 5. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
 
@@ -81,7 +82,7 @@ To update later, run `git pull` and then `uv sync` in `$HOME\obsidian-resume`, t
 Defaults on Windows: config and `.env` in `%APPDATA%\video-knowledge-mcp`, state and temporary audio in `%LOCALAPPDATA%\video-knowledge-mcp`. The `XDG_*` variables still override them. Keep the vault on an NTFS drive: new notes are created with hard links, which FAT/exFAT drives do not support.
 
 > [!NOTE]
-> Windows support has been checked with tests that simulate Windows, but not yet on a real Windows machine. Run `uv run video-knowledge-mcp doctor` before the first video:
+> Windows support has been checked on Windows 11 (Python 3.12, Claude Code installed with npm): `doctor`, the test suite and a caption transcription end to end through the MCP server. Gemini and whisper.cpp have not been run on Windows yet. Run `uv run video-knowledge-mcp doctor` before the first video:
 > - `[OK  ]` lines are ready.
 > - `[WARN]` lines are optional, for example whisper.cpp when you rely on captions or Gemini.
 > - Each `[FAIL]` line names what to fix: a missing tool on PATH, a wrong path in `config.toml` or `.env`, or a vault folder that does not exist.
