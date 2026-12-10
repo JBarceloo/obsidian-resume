@@ -23,9 +23,14 @@ from .url import normalize_hop_url
 
 Resolver = Callable[[str], Awaitable[list[str]]]
 
+PDF_TYPE = "application/pdf"
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+# Some servers label PDFs loosely; the body must still start like a PDF.
+_PDF_LABELS = frozenset({PDF_TYPE, "application/x-pdf", "application/octet-stream"})
+_PAGE_TYPES = _HTML_TYPES | _PDF_LABELS
 _JSON_TYPES = frozenset({"application/json"})
-_HTML_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"
+_HTML_ACCEPT = "text/html,application/xhtml+xml;q=0.9,application/pdf;q=0.8,*/*;q=0.1"
+_PDF_MAGIC = b"%PDF-"
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
@@ -33,7 +38,9 @@ _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 class FetchedPage:
     requested_url: str
     final_url: str
-    html: str
+    html: str  # decoded text; empty for a PDF
+    content_type: str = "text/html"
+    data: bytes = b""  # the raw bytes of a PDF
 
 
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
@@ -98,7 +105,8 @@ class WebFetcher:
         self._transport = transport
 
     async def fetch(self, url: str) -> FetchedPage:
-        return await self._get(url, _HTML_ACCEPT, _HTML_TYPES)
+        """An HTML page (decoded) or a PDF (raw bytes in ``data``)."""
+        return await self._get(url, _HTML_ACCEPT, _PAGE_TYPES)
 
     async def fetch_json(self, url: str) -> object:
         """A JSON API response, with the same address checks and limits as a page."""
@@ -153,8 +161,7 @@ class WebFetcher:
                             continue
                         if not 200 <= response.status_code < 300:
                             raise _status_error(response.status_code)
-                        html = await self._read_body(response, types)
-                        return FetchedPage(requested, current, html)
+                        return await self._read_body(response, types, requested, current)
         except httpx2.InvalidURL as exc:
             raise VideoKnowledgeError(
                 ErrorCode.INVALID_URL,
@@ -204,21 +211,45 @@ class WebFetcher:
                 stage=Stage.INPUT,
             )
 
-    async def _read_body(self, response: httpx2.Response, types: frozenset[str]) -> str:
-        limit = self._settings.max_page_mb * 1024 * 1024
+    async def _read_body(
+        self, response: httpx2.Response, types: frozenset[str], requested: str, final: str
+    ) -> FetchedPage:
         mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if mime not in types:
-            hint = " PDFs are not supported yet." if mime == "application/pdf" else ""
+            wanted = "an HTML page or a PDF" if PDF_TYPE in types else "the expected JSON"
             raise VideoKnowledgeError(
                 ErrorCode.UNSUPPORTED_CONTENT,
-                f"The URL serves '{mime or 'unknown'}', not an HTML page.{hint}",
-                recovery="Only HTML pages (blog posts, news articles) are supported.",
+                f"The URL serves '{mime or 'unknown'}', not {wanted}.",
+                recovery="Only HTML pages (blog posts, news articles) and PDFs are supported.",
                 stage=Stage.ACCESS,
             )
+        is_pdf = mime in _PDF_LABELS
+        body = await self._read_limited(response, pdf=is_pdf)
+        if is_pdf:
+            # The PDF header may follow some junk bytes, but within the first 1 KB.
+            if _PDF_MAGIC not in body[:1024]:
+                raise VideoKnowledgeError(
+                    ErrorCode.UNSUPPORTED_CONTENT,
+                    f"The URL is labelled '{mime}' but is not a PDF.",
+                    recovery="The site may need a login; open the link in a browser.",
+                    stage=Stage.ACCESS,
+                )
+            return FetchedPage(requested, final, "", PDF_TYPE, body)
+        encoding = response.charset_encoding or "utf-8"
+        try:
+            text = body.decode(encoding, errors="replace")
+        except LookupError:
+            text = body.decode("utf-8", errors="replace")
+        return FetchedPage(requested, final, text, mime)
+
+    async def _read_limited(self, response: httpx2.Response, *, pdf: bool) -> bytes:
+        settings = self._settings
+        megabytes = settings.max_pdf_mb if pdf else settings.max_page_mb
+        limit = megabytes * 1024 * 1024
         too_big = VideoKnowledgeError(
             ErrorCode.LIMIT_EXCEEDED,
-            f"The page is larger than {self._settings.max_page_mb} MB.",
-            recovery="Raise [web] max_page_mb if the page is legitimate.",
+            f"The {'PDF' if pdf else 'page'} is larger than {megabytes} MB.",
+            recovery=f"Raise [web] {'max_pdf_mb' if pdf else 'max_page_mb'} if it is legitimate.",
             stage=Stage.ACCESS,
         )
         declared = response.headers.get("content-length", "")
@@ -229,8 +260,4 @@ class WebFetcher:
             body.extend(chunk)
             if len(body) > limit:
                 raise too_big
-        encoding = response.charset_encoding or "utf-8"
-        try:
-            return bytes(body).decode(encoding, errors="replace")
-        except LookupError:
-            return bytes(body).decode("utf-8", errors="replace")
+        return bytes(body)

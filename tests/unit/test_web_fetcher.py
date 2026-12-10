@@ -191,7 +191,7 @@ async def test_size_cap_while_streaming() -> None:
     assert error.code is ErrorCode.LIMIT_EXCEEDED
 
 
-@pytest.mark.parametrize("mime", ["application/json", "image/png", "application/pdf", ""])
+@pytest.mark.parametrize("mime", ["application/json", "image/png", ""])
 async def test_non_html_is_refused(mime: str) -> None:
     def handler(_: httpx2.Request) -> httpx2.Response:
         headers = {"content-type": mime} if mime else {}
@@ -199,7 +199,60 @@ async def test_non_html_is_refused(mime: str) -> None:
 
     error = await fail(fetcher(handler), "https://example.com/")
     assert error.code is ErrorCode.UNSUPPORTED_CONTENT
-    assert ("PDF" in error.message) == (mime == "application/pdf")
+    assert "HTML page or a PDF" in error.message
+
+
+PDF_BYTES = b"%PDF-1.4\n" + b"x" * 100
+
+
+@pytest.mark.parametrize(
+    "mime", ["application/pdf", "application/x-pdf", "application/octet-stream"]
+)
+async def test_pdf_is_returned_as_bytes(mime: str) -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, headers={"content-type": mime}, content=PDF_BYTES)
+
+    page = await fetcher(handler).fetch("https://example.com/paper.pdf")
+    assert page.content_type == "application/pdf"
+    assert page.data == PDF_BYTES
+    assert page.html == ""
+    assert "application/pdf" in seen[0].headers["accept"]
+
+
+@pytest.mark.parametrize("mime", ["application/pdf", "application/octet-stream"])
+async def test_pdf_label_without_pdf_bytes_is_refused(mime: str) -> None:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={"content-type": mime}, content=b"<html>login</html>")
+
+    error = await fail(fetcher(handler), "https://example.com/paper.pdf")
+    assert error.code is ErrorCode.UNSUPPORTED_CONTENT
+    assert "not a PDF" in error.message
+
+
+async def test_pdf_size_uses_its_own_limit() -> None:
+    big = b"%PDF-1.4\n" + b"x" * (2 * 1024 * 1024)
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={"content-type": "application/pdf"}, content=big)
+
+    page = await fetcher(handler, max_page_mb=1, max_pdf_mb=3).fetch("https://example.com/a.pdf")
+    assert page.data == big
+    error = await fail(fetcher(handler, max_page_mb=5, max_pdf_mb=1), "https://example.com/a.pdf")
+    assert error.code is ErrorCode.LIMIT_EXCEEDED
+    assert "PDF is larger than 1 MB" in error.message
+    assert "max_pdf_mb" in (error.recovery or "")
+
+
+async def test_json_api_still_refuses_a_pdf() -> None:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={"content-type": "application/pdf"}, content=PDF_BYTES)
+
+    with pytest.raises(VideoKnowledgeError) as info:
+        await fetcher(handler).fetch_json("https://example.com/api")
+    assert info.value.code is ErrorCode.UNSUPPORTED_CONTENT
 
 
 async def test_xhtml_is_accepted() -> None:

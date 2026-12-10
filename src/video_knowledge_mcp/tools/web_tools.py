@@ -50,7 +50,8 @@ def register(mcp: MCPServer) -> None:
         name="extract_web_page",
         description=(
             "Fetch a public web article (blog post, news page) and extract its main text with "
-            "Defuddle. Runs in one call and returns a job_id that is already transcript_ready: "
+            "Defuddle, or a PDF link with pdftotext (local PDF files: extract_pdf_file). "
+            "Runs in one call and returns a job_id that is already transcript_ready: "
             "read the text with get_transcript and save the article with save_article. "
             "An X post that is an article (long-form text) is read through the FxTwitter "
             "API. Other YouTube/X URLs are refused (use start_transcription). The same page "
@@ -64,7 +65,9 @@ def register(mcp: MCPServer) -> None:
     )
     @tool_errors
     async def extract_web_page(
-        url: Annotated[str, Field(description="Public http(s) article URL.", max_length=2048)],
+        url: Annotated[
+            str, Field(description="Public http(s) article or PDF URL.", max_length=2048)
+        ],
         ctx: Context,
         force: Annotated[
             bool, Field(description="Extract again even if this page was already extracted.")

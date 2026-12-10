@@ -10,7 +10,7 @@ pipeline (save, relations, topics, concepts) works unchanged.
 from __future__ import annotations
 
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..jobs.manager import idempotency_key
@@ -19,13 +19,15 @@ from ..models import JobStatus, TranscriptResult, TranscriptSegment, WebMetadata
 from ..settings import Settings
 from ..video.url_parser import parse_video_url
 from .extractor import DefuddleExtractor, split_blocks
-from .fetcher import WebFetcher
+from .fetcher import PDF_TYPE, WebFetcher
+from .pdf import ExtractedPdf, PdfExtractor
 from .url import normalize_web_url, page_id_for
 from .x_article import parse_article
 
 WEB_PLATFORM = "web"
 WEB_PROVIDER = "defuddle"
 X_ARTICLE_PROVIDER = "fxtwitter"
+PDF_PROVIDER = "pdftotext"
 
 
 class WebPageService:
@@ -35,11 +37,13 @@ class WebPageService:
         repository: Repository,
         fetcher: WebFetcher,
         extractor: DefuddleExtractor,
+        pdf_extractor: PdfExtractor | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repository
         self._fetcher = fetcher
         self._extractor = extractor
+        self._pdf = pdf_extractor or PdfExtractor(settings.web)
 
     async def extract(self, url: str, *, force: bool = False) -> tuple[JobRecord, bool]:
         """Fetch and extract ``url``. Returns ``(job, reused)``."""
@@ -59,6 +63,12 @@ class WebPageService:
         previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
         if not force and (reusable := _reusable(previous)):
             return reusable, True
+        host = urlsplit(page.final_url).hostname or ""
+        if page.content_type == PDF_TYPE:
+            name = unquote(urlsplit(page.final_url).path.rsplit("/", 1)[-1]) or host
+            pdf = await self._pdf.extract(page.data, fallback_title=name)
+            metadata = _pdf_metadata(pdf, page_id, page.final_url, page.requested_url, host)
+            return self._store(metadata, pdf.blocks, PDF_PROVIDER, len(previous)), False
 
         extracted = await self._extractor.extract(page.html, page.final_url)
         blocks = split_blocks(extracted.markdown)
@@ -69,7 +79,6 @@ class WebPageService:
                 recovery="The page may need JavaScript or a login; try another URL.",
                 stage=Stage.EXTRACTION,
             )
-        host = urlsplit(page.final_url).hostname or ""
         metadata = WebMetadata(
             page_id=page_id,
             canonical_url=page.final_url,
@@ -199,6 +208,24 @@ class WebPageService:
             },
         )
         return ready
+
+
+def _pdf_metadata(
+    pdf: ExtractedPdf, page_id: str, canonical: str, requested: str, domain: str
+) -> WebMetadata:
+    return WebMetadata(
+        page_id=page_id,
+        canonical_url=canonical,
+        requested_url=requested,
+        title=pdf.title,
+        site_name=None,
+        author=pdf.author,
+        published_at=pdf.published_at,
+        language=None,
+        description=None,
+        domain=domain,
+        word_count=pdf.word_count,
+    )
 
 
 def _reusable(jobs: list[JobRecord]) -> JobRecord | None:
