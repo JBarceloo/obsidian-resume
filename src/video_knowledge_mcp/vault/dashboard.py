@@ -25,6 +25,10 @@ NEW_TYPE_FILTER = """\
         - 'type == "video-article"'
         - 'type == "web-article"'
 """
+# Obsidian rewrites a Base it saves and drops the quotes YAML does not need,
+# so each generated filter is also recognized in that unquoted form.
+OLD_TYPE_FILTERS = (OLD_TYPE_FILTER, OLD_TYPE_FILTER.replace("'", ""))
+NEW_TYPE_FILTERS = (NEW_TYPE_FILTER, NEW_TYPE_FILTER.replace("'", ""))
 
 DASHBOARD_TEMPLATE = f"""\
 filters:

@@ -186,3 +186,37 @@ def test_dashboard_symlinked_outside_the_vault_is_reported_not_raised(
     assert code == 1
     assert f"{DASHBOARD}: error" in out
     assert outside.read_bytes() == OLD_DASHBOARD.encode("utf-8")
+
+
+def test_dashboard_resaved_by_obsidian_without_quotes_is_upgraded(run, vault: Path) -> None:
+    unquoted_old = OLD_DASHBOARD.replace(
+        OLD_TYPE_FILTER, '    - type == "video-article"\n'
+    ).replace("    - 'file.ext == \"md\"'", '    - file.ext == "md"')
+    dashboard = _write(vault, DASHBOARD, unquoted_old)
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: upgraded" in out
+    expected = unquoted_old.replace('    - type == "video-article"\n', NEW_TYPE_FILTER)
+    assert dashboard.read_text(encoding="utf-8") == expected
+
+
+def test_upgraded_dashboard_resaved_by_obsidian_is_up_to_date(run, vault: Path) -> None:
+    normalized_new = DASHBOARD_TEMPLATE.replace("'", "")
+    dashboard = _write(vault, DASHBOARD, normalized_new)
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: up to date" in out
+    assert dashboard.read_text(encoding="utf-8") == normalized_new
+
+
+def test_nested_type_filter_does_not_count_as_the_generated_one(run, vault: Path) -> None:
+    view_filter = "        - 'type == \"video-article\"'\n"
+    with_view = OLD_DASHBOARD.replace("        - 'review_status == \"pending\"'\n", view_filter)
+    assert view_filter in with_view
+    dashboard = _write(vault, DASHBOARD, with_view)
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: upgraded" in out
+    assert dashboard.read_text(encoding="utf-8") == with_view.replace(
+        OLD_TYPE_FILTER, NEW_TYPE_FILTER, 1
+    )

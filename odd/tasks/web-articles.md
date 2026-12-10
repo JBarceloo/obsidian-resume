@@ -26,11 +26,11 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done | 90ca7ff + fix commit |
-| T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15 + fix commit |
-| T2 | S1, S5, S6 | inline (depends on T1; Risk item 3: `_page` and `_next_step` are shared with video jobs) | done (save_article alias moves to T3) | feat(web) extract_web_page commit |
-| T3 | S4, S5, S6 (save_article alias), S8 | inline (Risk item 3: articles.py, graph and search are shared with videos; item 2: neutralizing untrusted page content) | done | feat(articles) commit |
-| T5 | S9 | inline (passive docs plus agent-facing instructions) | done | docs commit |
+| T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done | 90ca7ff, d357155 |
+| T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15, d357155, L12 fix(vault) commit |
+| T2 | S1, S5, S6 | inline (depends on T1; Risk item 3: `_page` and `_next_step` are shared with video jobs) | done (save_article alias moves to T3) | cf96aa6 |
+| T3 | S4, S5, S6 (save_article alias), S8 | inline (Risk item 3: articles.py, graph and search are shared with videos; item 2: neutralizing untrusted page content) | done | 37736da, 9458951 |
+| T5 | S9 | inline (passive docs plus agent-facing instructions) | done | dbb95ab |
 
 ## Log
 
@@ -68,3 +68,4 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - Fix: guessing code regions line by line cannot match Obsidian's parser (a list item's closing fence opened a phantom region in the first fix attempt), so the neutralizer no longer tracks code. Every line gets the same treatment: unsafe fence languages are rewritten in any container, and a zero-width space breaks `[[`, `%%`, `<%`, inline queries and active HTML tags. Cost: copying code containing `[[` or `%%` from the source note carries an invisible character. The agent reads the raw text from the job, so articles are unaffected.
   - RED observed for the new container test, then GREEN. Recheck limited to the blockers, with the verifier's inputs: all 10 probes clean. `uv run pytest`: 336 passed; ruff clean.
   - Advisories also fixed: tool hints and README now name `save_article`. Left as a follow-up: `get_media_metadata` on a web job returns empty fields instead of an error.
+- **L12 (2026-12-10, evidence, real-vault dry run):** `Dashboards/Video Library.base` was reported "skipped (customized)". Evidence: its filter reads `    - type == "video-article"` with no quotes, and no template in git history ever had that form (`git log -S` finds nothing). Obsidian rewrote the Base when it saved it and dropped the optional YAML quotes. Fix: `upgrade-bases` also recognizes the unquoted old and new filters, and counts only whole lines at the top-level indentation, so a nested view filter no longer counts as the generated one. RED observed for three new tests on the base code, then GREEN. `uv run pytest`: 339 passed; ruff clean. Dry run now: would upgrade 4 of 4 files, vault unchanged. The real upgrade still waits for the user's approval (S7).

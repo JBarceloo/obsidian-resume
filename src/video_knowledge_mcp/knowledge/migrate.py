@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING
 
 from ..errors import ErrorCode, VideoKnowledgeError
 from ..vault import frontmatter
-from ..vault.dashboard import DASHBOARD_NAME, NEW_TYPE_FILTER, OLD_TYPE_FILTER
+from ..vault.dashboard import (
+    DASHBOARD_NAME,
+    NEW_TYPE_FILTER,
+    NEW_TYPE_FILTERS,
+    OLD_TYPE_FILTERS,
+)
 from ..vault.filesystem import sha256_text
 from .topics import TopicResolution
 
@@ -92,8 +97,9 @@ BASES_NOT_UTF8 = "skipped (not valid UTF-8)"
 async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
     """Make the generated dashboard and topic hubs list web articles too.
 
-    Only the exact generated filter line is replaced; a file that does not
-    contain it (a customized one) is left untouched. Writes are guarded by the
+    Only the generated top-level filter line (quoted, or unquoted as Obsidian
+    re-saves it) is replaced; a file that does not contain it exactly once (a
+    customized one) is left untouched. Writes are guarded by the
     sha256 read just before the edit.
     """
     report = BasesReport()
@@ -139,15 +145,21 @@ async def _upgrade_one(
     except UnicodeDecodeError:
         return BASES_NOT_UTF8
     newline = "\r\n" if "\r\n" in raw else "\n"
-    old_filter = OLD_TYPE_FILTER.replace("\n", newline)
-    new_filter = NEW_TYPE_FILTER.replace("\n", newline)
-    if new_filter in raw:
+    # Match whole lines only: a filter nested deeper (an inner ``or`` or a view
+    # filter) must not count as the top-level generated one.
+    framed = newline + raw
+
+    def line(text: str) -> str:
+        return newline + text.replace("\n", newline)
+
+    if any(line(new) in framed for new in NEW_TYPE_FILTERS):
         return BASES_UP_TO_DATE
-    if raw.count(old_filter) != 1:
+    found = [old for old in OLD_TYPE_FILTERS if line(old) in framed]
+    if len(found) != 1 or framed.count(line(found[0])) != 1:
         return BASES_CUSTOMIZED
     if dry_run:
         return BASES_WOULD_UPGRADE
-    updated = raw.replace(old_filter, new_filter)
+    updated = framed.replace(line(found[0]), line(NEW_TYPE_FILTER))[len(newline) :]
     # replace_note hashes the file as read with universal newlines.
     expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
     try:
