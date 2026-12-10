@@ -3,27 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes import make_fake_binary
+from tests.fakes import fake_defuddle, make_fake_binary
 from video_knowledge_mcp.errors import ErrorCode, Stage, VideoKnowledgeError
 from video_knowledge_mcp.settings import WebSettings
 from video_knowledge_mcp.web.extractor import DefuddleExtractor, inject_base, split_blocks
 
 BODY = " ".join(f"word{i}" for i in range(200))
-
-
-def fake_defuddle(
-    directory: Path, payload: dict | str, *, returncode: int = 0, stderr: str = ""
-) -> Path:
-    text = payload if isinstance(payload, str) else json.dumps(payload)
-    body = f"""
-import sys, json
-open({str(directory / "stdin.html")!r}, "wb").write(sys.stdin.buffer.read())
-open({str(directory / "argv.json")!r}, "w").write(json.dumps(sys.argv[1:]))
-sys.stderr.write({stderr!r})
-sys.stdout.write({text!r})
-sys.exit({returncode})
-"""
-    return make_fake_binary(directory, "defuddle", body)
 
 
 def settings_for(binary: Path, **extra: object) -> WebSettings:
@@ -192,3 +177,8 @@ async def test_impossible_published_date_is_none(tmp_path: Path) -> None:
 def test_split_blocks_shorter_inner_fence_does_not_close_the_outer_one() -> None:
     markdown = "````\n```\ncode\n\nmore\n```\n````\n\nafter"
     assert split_blocks(markdown) == ["````\n```\ncode\n\nmore\n```\n````", "after"]
+
+
+def test_split_blocks_drops_trailing_spaces_but_keeps_indentation() -> None:
+    markdown = "text with trailing space \n\n    indented code\n    more  \n"
+    assert split_blocks(markdown) == ["text with trailing space", "    indented code\n    more"]

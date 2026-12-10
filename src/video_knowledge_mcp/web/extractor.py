@@ -144,7 +144,7 @@ def split_blocks(markdown: str) -> list[str]:
 
     def flush() -> None:
         if current:
-            blocks.append("\n".join(current).strip("\n"))
+            blocks.append("\n".join(current).strip("\n").rstrip())
             current.clear()
 
     for line in markdown.splitlines():

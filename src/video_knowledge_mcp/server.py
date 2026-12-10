@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from . import __version__
 from .container import AppContainer
 from .settings import Settings
-from .tools import article_tools, knowledge_tools, transcript_tools, video_tools
+from .tools import article_tools, knowledge_tools, transcript_tools, video_tools, web_tools
 
 logger = logging.getLogger(__name__)
 
@@ -66,4 +66,5 @@ def build_server(settings: Settings) -> MCPServer[AppContainer]:
     transcript_tools.register(mcp)
     article_tools.register(mcp)
     knowledge_tools.register(mcp)
+    web_tools.register(mcp)
     return mcp

@@ -28,7 +28,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 |----|-------|-------|--------|--------|
 | T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done | 90ca7ff + fix commit |
 | T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15 + fix commit |
-| T2 | S1, S5, S6 | inline (depends on T1) | pending | |
+| T2 | S1, S5, S6 | inline (depends on T1; Risk item 3: `_page` and `_next_step` are shared with video jobs) | done (save_article alias moves to T3) | feat(web) extract_web_page commit |
 | T3 | S4, S5, S8 | inline (depends on T2) | pending | |
 | T5 | S9 | inline | pending | |
 
@@ -53,3 +53,5 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - S2: the spec said `--json --md`. Checked with Defuddle 0.19.13: `--json` alone fills `contentMarkdown` (80,338 chars on martinfowler.com), while `--json --md` leaves it empty and puts Markdown in `content`. S2 now says `--json`; the code was already right.
   - Hardening from non-blocking findings: multicast and NAT64-wrapped private addresses refused; impossible `published` dates become none; a shorter inner code fence no longer closes an outer one.
   - RED observed for all 9 new tests, then GREEN. Recheck limited to the blocker, with the verifier's own probes: CRLF preserved, invalid-byte hub untouched. `uv run pytest`: 321 passed; ruff clean.
+- **L8 (evidence, T2):** `WebPageService.extract` (web/service.py) fetches, extracts and stores the page synchronously; only a successful extraction creates a job, already `transcript_ready`. `extract_web_page` tool (tools/web_tools.py). `get_transcript` renders web blocks as plain Markdown, and video blocks are unchanged. The `fake_defuddle` test helper moved to tests/fakes.py.
+  - RED observed: 6 integration tests in tests/integration/test_web_pages.py, plus 1 unit test (trailing spaces in blocks). GREEN: `uv run pytest`: 328 passed; ruff clean.
