@@ -30,7 +30,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 | T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15 + fix commit |
 | T2 | S1, S5, S6 | inline (depends on T1; Risk item 3: `_page` and `_next_step` are shared with video jobs) | done (save_article alias moves to T3) | feat(web) extract_web_page commit |
 | T3 | S4, S5, S6 (save_article alias), S8 | inline (Risk item 3: articles.py, graph and search are shared with videos; item 2: neutralizing untrusted page content) | done | feat(articles) commit |
-| T5 | S9 | inline | pending | |
+| T5 | S9 | inline (passive docs plus agent-facing instructions) | done | docs commit |
 
 ## Log
 
@@ -59,3 +59,6 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - Design decision (parent, security): page text is untrusted, so the source note neutralizes content that could act inside the vault. A `dataviewjs` block would run if the Dataview plugin has JavaScript queries enabled.
   - RED observed: 7 tests in tests/integration/test_web_articles.py. GREEN: `uv run pytest`: 335 passed; ruff clean.
   - Differential check (base c13e196 against branch, scratch /tmp/tmp.Q3BrKmkZkn): one video job run through get_transcript, get_job_status, save_video_article and a repeat save. Structured outputs and all written files are byte-identical once random ids are normalized.
+- **L10 (evidence, T5 + live check):** README (web section, install, tables, `upgrade-bases`, safety, limitations), skill v1.2, server instructions, guidelines (web section), package description. `uv run pytest`: 335 passed; ruff clean.
+  - Defuddle 0.19.13 installed globally (`npm install -g defuddle@0.19.13`); `doctor`: `[OK] defuddle ... (0.19.13)`.
+  - Live extraction with a temporary state db: Simon Willison (4,850 words, 150 blocks, tracking parameter removed), Anthropic (redirect to /research/…, 2,738 words), martinfowler.com (11,857 words). Real 404 gave `page_unavailable` "HTTP 404"; localhost gave `domain_not_allowed`; a YouTube URL gave `unsupported_content`. example.com failed with ConnectError, and curl fails the same way here (TLS error 35), so that is the network.

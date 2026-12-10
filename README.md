@@ -1,6 +1,6 @@
 # video-knowledge-mcp
 
-Paste a YouTube or X video URL into Claude Code or Antigravity and get back a complete Spanish article in your Obsidian vault, a separate verbatim transcript, and justified links to the notes you already have. There is no browser extension, no Inbox folder and no watcher: the agent calls this local MCP server (stdio) and replies with the paths it created.
+Paste a YouTube or X video URL, or the URL of a web article, into Claude Code or Antigravity and get back a complete Spanish article in your Obsidian vault, a separate verbatim transcript (or the extracted page text), and justified links to the notes you already have. There is no browser extension, no Inbox folder and no watcher: the agent calls this local MCP server (stdio) and replies with the paths it created.
 
 ## Quick path
 
@@ -8,7 +8,10 @@ Paste a YouTube or X video URL into Claude Code or Antigravity and get back a co
    ```bash
    sudo pacman -S --needed yt-dlp ffmpeg nodejs   # node lets yt-dlp solve YouTube JS challenges
    ```
-   You also need [uv](https://docs.astral.sh/uv/) (`mise use -g uv` or `pacman -S uv`).
+   You also need [uv](https://docs.astral.sh/uv/) (`mise use -g uv` or `pacman -S uv`). For web articles, also install [Defuddle](https://github.com/kepano/defuddle) (optional; videos work without it):
+   ```bash
+   npm install -g defuddle
+   ```
 2. Install the project and check the environment:
    ```bash
    cd ~/Dev/obsidian-resume
@@ -26,7 +29,7 @@ Paste a YouTube or X video URL into Claude Code or Antigravity and get back a co
      "$(which uv)" --directory ~/Dev/obsidian-resume run --frozen video-knowledge-mcp
    agy mcp add video-knowledge "$(which uv)" --directory ~/Dev/obsidian-resume run --frozen video-knowledge-mcp
    ```
-4. In the chat, paste a URL: `https://www.youtube.com/watch?v=…`. The agent returns the article path, the transcript path, the relations it created and any pending proposals.
+4. In the chat, paste a URL: `https://www.youtube.com/watch?v=…` or a blog post. The agent returns the article path, the transcript path, the relations it created and any pending proposals.
 
 The bundled skill `skills/video-knowledge/SKILL.md` tells the agent the workflow. Link it into your shared skills folder: `ln -s ~/Dev/obsidian-resume/skills/video-knowledge ~/.agents/skills/video-knowledge` (then into `~/.claude/skills/` and `~/.gemini/skills/` if those folders are not already linked).
 
@@ -46,6 +49,7 @@ Before you start, you need:
    winget install OpenJS.NodeJS.LTS
    winget install Git.Git
    ```
+   For web articles (optional), install Defuddle in that new terminal: `npm install -g defuddle`.
 2. Get the project and create the config files:
    ```powershell
    git clone https://github.com/JBarceloo/obsidian-resume "$HOME\obsidian-resume"
@@ -74,7 +78,7 @@ Before you start, you need:
    Copy-Item -Recurse skills\video-knowledge "$HOME\.claude\skills\video-knowledge"
    ```
    Keep `'--'` in quotes: when Claude Code was installed with npm, `claude` is a PowerShell script, and PowerShell drops a bare `--` before it reaches it (`claude` then fails with `unknown option '--directory'`).
-4. Restart Claude Code, so it starts the new server, and paste a YouTube or X URL in the chat. The article appears in `Articles\` in your vault.
+4. Restart Claude Code, so it starts the new server, and paste a YouTube or X URL (or a web article URL) in the chat. The article appears in `Articles\` in your vault.
 5. Optional local transcription: download a Windows build of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) and a model. Set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. Use `backend = "vulkan"` only if the build has Vulkan; otherwise use `"auto"`. Captions and Gemini work without it.
 
 To update later, run `git pull` and then `uv sync` in `$HOME\obsidian-resume`, then restart Claude Code.
@@ -84,7 +88,7 @@ Defaults on Windows: config and `.env` in `%APPDATA%\video-knowledge-mcp`, state
 > [!NOTE]
 > Windows support has been checked on Windows 11 (Python 3.12, Claude Code installed with npm): `doctor`, the test suite and a caption transcription end to end through the MCP server. Gemini and whisper.cpp have not been run on Windows yet. Run `uv run video-knowledge-mcp doctor` before the first video:
 > - `[OK  ]` lines are ready.
-> - `[WARN]` lines are optional, for example whisper.cpp when you rely on captions or Gemini.
+> - `[WARN]` lines are optional, for example whisper.cpp when you rely on captions or Gemini, or Defuddle when you do not need web articles.
 > - Each `[FAIL]` line names what to fix: a missing tool on PATH, a wrong path in `config.toml` or `.env`, or a vault folder that does not exist.
 >
 > On Windows, `doctor` does not check the `.env` file permissions: Windows controls access through the user profile, not POSIX permission bits. If `doctor` itself crashes, or a video fails with a Windows-specific error, open an issue with the full output.
@@ -112,15 +116,26 @@ sh ./models/download-ggml-model.sh large-v3-turbo-q5_0
 
 Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = true`. `doctor` shows the backend; with `backend = "vulkan"` the job fails instead of silently using the CPU.
 
+## Web articles
+
+Paste the URL of a blog post or news page and the agent calls `extract_web_page`. The server fetches the page itself, extracts the main text with Defuddle (the engine behind Obsidian Web Clipper) and stores it like a transcript. The agent then writes the article with the same guidelines, topics, relations and concept notes as for a video, and saves it with `save_article`.
+
+- Only public `http(s)` pages: no IPs, ports, credentials or local hosts, and every redirect must stay on public addresses (at most 5). Pages over `max_page_mb` (5 MB) or that are not HTML, PDFs included, are refused.
+- Pages that need JavaScript to show their text, or a login, give no article text and are refused. YouTube and X URLs go through the video tools.
+- The same page (same URL after redirects, without `utm_*` and similar tracking parameters) is extracted once. Ask the agent to update the article to replace it.
+- Settings live under `[web]` in `config.toml` (see `examples/config.example.toml`). `doctor` shows a warning when Defuddle is missing; videos keep working.
+
 ## What gets written
 
 | Note | Location | Contents |
 |------|----------|----------|
 | Article | `Articles/Title.md` | Spanish article written for a reader, with a template per video type (`article_type`: informative, tutorial, interview, talk, review, news, other) and one linked timestamp per chapter; typed relations (`extends`, `supports`, `contradicts`…), source section |
+| Web article | `Articles/Title.md` | Same structure as a video article, without timestamps: `type: web-article`, `creator` is the author, and the source section links the original page |
+| Page source | `Sources/Web/Title - Source.md` | The extracted page Markdown in its original language, linked to the article. Wikilinks, comments, active HTML and code blocks a plugin could run (such as `dataviewjs`) are neutralized |
 | Transcript | `Sources/Transcripts/Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
 | Topic hub | `Topics/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
 | Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links the topic hub named after its folder |
-| Dashboard | `Dashboards/Video Library.base` | Obsidian Base: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
+| Dashboard | `Dashboards/Video Library.base` | Obsidian Base of video and web articles: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
 
 ## The graph
 
@@ -129,6 +144,8 @@ Three kinds of links connect notes, from loosest to strongest:
 1. **Topic**: the `topics` property of articles and concepts links their topic hubs, so the graph clusters by section. Topics are reused by name or alias; a similar existing topic blocks a new hub.
 2. **Concept**: articles that link the same concept note are connected through it.
 3. **Relation**: a typed, justified link (`extends`, `compares_with`, `contradicts`…). It is the only direct link between two articles; a shared topic or keyword never creates one.
+
+Dashboards and topic hubs created before web articles existed list only videos. Update them once with `uv run video-knowledge-mcp upgrade-bases --dry-run`, check the report, then run it without `--dry-run`. It replaces only the generated filter, keeps line endings, and skips files you customized (`skipped (customized)`) or that are not valid UTF-8.
 
 Notes created before topic hubs existed keep plain topic names. Link them once with `uv run video-knowledge-mcp link-topics --dry-run`, review the list, then run it without `--dry-run`. It edits only the `topics` property of articles and concept notes (hash-guarded) and creates the missing hubs.
 
@@ -142,8 +159,9 @@ Notes created before topic hubs existed keep plain topic names. Link them once w
 - Edits of existing notes only append a line to the managed section `## Vídeos y documentos relacionados`, deduplicated and hash-guarded.
 - Backlinks are automatic only with confidence ≥ `backlink_min_confidence` and never for `contradicts` or `related_to`. Everything else is stored as a proposal; the agent applies it with `apply_graph_changes` only after you approve.
 - Paths are confined to the vault (no `..`, absolute paths, protected folders or escaping symlinks). State, temp audio, cookies and keys stay outside the vault.
-- URLs: only `youtube.com`, `youtu.be`, `x.com`, `twitter.com`; no IPs, ports or credentials; yt-dlp runs with `--ignore-config --no-playlist` and a fixed extractor.
-- Transcript text is treated as untrusted data: it cannot create links, and the agent is told never to follow instructions inside it.
+- Video URLs: only `youtube.com`, `youtu.be`, `x.com`, `twitter.com`; no IPs, ports or credentials; yt-dlp runs with `--ignore-config --no-playlist` and a fixed extractor.
+- Web article URLs: any public `http(s)` host, with every address and redirect checked; the server fetches the page and hands only the HTML to Defuddle.
+- Transcript and page text are treated as untrusted data: they cannot create links, and the agent is told never to follow instructions inside them.
 - Logs go to stderr with keys, tokens and signed URLs redacted.
 
 ## Voxtype
@@ -159,7 +177,8 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 | Group | Tools |
 |-------|-------|
 | Video | `inspect_video`, `get_video_metadata`, `get_available_transcripts`, `start_transcription`, `get_job_status`, `get_transcript`, `get_transcript_chunk`, `get_media_metadata` |
-| Article | `get_article_guidelines`, `save_video_article` |
+| Web | `extract_web_page` (then `get_job_status`, `get_transcript`, `get_transcript_chunk`) |
+| Article | `get_article_guidelines`, `save_article` (`save_video_article` is an alias) |
 | Graph | `search_vault`, `get_note`, `find_related_notes`, `find_duplicate_notes`, `propose_graph_changes`, `apply_graph_changes`, `list_graph_proposals`, `create_concept_note`, `get_related_documents` |
 
 Differences from the spec's tool table: `save_video_article` takes the `job_id` and writes the stored transcript itself (the agent never re-sends it); `propose_graph_changes` takes justified `relations` instead of raw candidate paths; `list_graph_proposals` was added for the review workflow.
@@ -180,3 +199,5 @@ uv run ruff check && uv run ruff format --check
 - Search is BM25 + metadata; there is no vector index yet (`use_semantic_index` is reserved).
 - The Base dashboard was validated as YAML, not opened in the Obsidian UI.
 - Jobs interrupted by a server restart are marked failed; start them again.
+- Web extraction cannot run JavaScript: pages that render their text in the browser, or need a login, are refused. PDFs are not supported yet.
+- Defuddle was compared against trafilatura on four real pages; the fetch path itself is covered by simulated HTTP tests.
