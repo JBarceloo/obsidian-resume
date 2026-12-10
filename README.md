@@ -1,6 +1,6 @@
 # video-knowledge-mcp
 
-Paste a YouTube or X video URL, or the URL of a web article, into Claude Code or Antigravity and get back a complete Spanish article in your Obsidian vault, a separate verbatim transcript (or the extracted page text), and justified links to the notes you already have. There is no browser extension, no Inbox folder and no watcher: the agent calls this local MCP server (stdio) and replies with the paths it created.
+Paste a YouTube or X video URL, the URL of a web article or a PDF (a link or a file on your disk), into Claude Code or Antigravity and get back a complete Spanish article in your Obsidian vault, a separate verbatim transcript (or the extracted page text), and justified links to the notes you already have. There is no browser extension, no Inbox folder and no watcher: the agent calls this local MCP server (stdio) and replies with the paths it created.
 
 ## Quick path
 
@@ -120,11 +120,19 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 
 Paste the URL of a blog post or news page and the agent calls `extract_web_page`. The server fetches the page itself, extracts the main text with Defuddle (the engine behind Obsidian Web Clipper) and stores it like a transcript. The agent then writes the article with the same guidelines, topics, relations and concept notes as for a video, and saves it with `save_article`.
 
-- Only public `http(s)` pages: no IPs, ports, credentials or local hosts, and every redirect must stay on public addresses (at most 5). Pages over `max_page_mb` (5 MB), that take longer than `fetch_deadline_seconds` (60 s) to download, or that are not HTML, PDFs included, are refused.
+- Only public `http(s)` pages: no IPs, ports, credentials or local hosts, and every redirect must stay on public addresses (at most 5). Pages over `max_page_mb` (5 MB), that take longer than `fetch_deadline_seconds` (60 s) to download, or that are neither HTML nor PDF, are refused.
 - Pages that need JavaScript to show their text, or a login, give no article text and are refused. YouTube and X video URLs go through the video tools.
 - X Articles (long-form posts): paste the URL of the post (`x.com/<user>/status/<id>`). X shows articles only in its app, so the server reads the text from the public FxTwitter API (`[web] x_article_api`, default `https://api.fxtwitter.com`): the post URL is sent to that third-party service. Links are kept and images are skipped. If the service is down, the post cannot be read.
 - The same page (same URL after redirects, without `utm_*` and similar tracking parameters) is extracted once. Ask the agent to update the article to replace it.
 - Settings live under `[web]` in `config.toml` (see `examples/config.example.toml`). `doctor` shows a warning when Defuddle is missing; videos keep working.
+
+## PDFs
+
+Paste a PDF link and the agent calls `extract_web_page` as for a page; give the path of a PDF on your disk (a downloaded paper, report or ebook) and it calls `extract_pdf_file`. The text is extracted with `pdftotext` from [poppler](https://poppler.freedesktop.org/) (`pacman -S poppler`, `apt install poppler-utils` or `brew install poppler`; optional, `doctor` warns when it is missing), and the title, author and date come from the PDF metadata when it has them.
+
+- PDF links follow the same address, redirect and deadline rules as pages, with their own size limit `max_pdf_mb` (50 MB). Only the first `max_pdf_pages` (500) pages are read.
+- Local files must be inside a folder of `[web] pdf_dirs` (default: your home folder), after resolving symlinks. A file is identified by its content, so a moved or renamed copy reuses the same job.
+- Scanned PDFs without a text layer and password-protected PDFs are refused: there is no OCR. Run `ocrmypdf` on a scan first.
 
 ## Several URLs at once
 
@@ -173,7 +181,8 @@ Notes created before topic hubs existed keep plain topic names. Link them once w
 - Backlinks are automatic only with confidence ≥ `backlink_min_confidence` and never for `contradicts` or `related_to`. Everything else is stored as a proposal; the agent applies it with `apply_graph_changes` only after you approve.
 - Paths are confined to the vault (no `..`, absolute paths, protected folders or escaping symlinks). State, temp audio, cookies and keys stay outside the vault.
 - Video URLs: only `youtube.com`, `youtu.be`, `x.com`, `twitter.com`; no IPs, ports or credentials; yt-dlp runs with `--ignore-config --no-playlist` and a fixed extractor.
-- Web article URLs: any public `http(s)` host, with every address and redirect checked; the server fetches the page and hands only the HTML to Defuddle.
+- Web article URLs: any public `http(s)` host, with every address and redirect checked; the server fetches the page and hands only the HTML to Defuddle (or the PDF bytes to `pdftotext`).
+- Local PDFs: only files inside `[web] pdf_dirs` that start like a PDF (`%PDF-`) and fit `max_pdf_mb`; the bytes are piped to `pdftotext`, never a path.
 - Transcript and page text are treated as untrusted data: they cannot create links, and the agent is told never to follow instructions inside them.
 - Logs go to stderr with keys, tokens and signed URLs redacted.
 
@@ -190,7 +199,7 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 | Group | Tools |
 |-------|-------|
 | Video | `inspect_video`, `get_video_metadata`, `get_available_transcripts`, `start_transcription`, `get_job_status`, `get_transcript`, `get_transcript_chunk`, `get_media_metadata` |
-| Web | `extract_web_page` (then `get_job_status`, `get_transcript`, `get_transcript_chunk`) |
+| Web | `extract_web_page`, `extract_pdf_file` (then `get_job_status`, `get_transcript`, `get_transcript_chunk`) |
 | Batch | `start_batch` (up to 10 URLs: starts every job, reports existing articles and errors per URL) |
 | Article | `prepare_article` (guidelines, first page of the text and related notes in one call), `get_article_guidelines`, `save_article` (`save_video_article` is an alias) |
 | Ask | `list_topic_notes`, `save_synthesis_note` |

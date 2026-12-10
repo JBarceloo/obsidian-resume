@@ -9,7 +9,9 @@ pipeline (save, relations, topics, concepts) works unchanged.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
@@ -93,6 +95,53 @@ class WebPageService:
             word_count=extracted.word_count,
         )
         return self._store(metadata, blocks, WEB_PROVIDER, len(previous)), False
+
+    async def extract_file(self, path: str, *, force: bool = False) -> tuple[JobRecord, bool]:
+        """Extract a local PDF inside ``[web] pdf_dirs``. Returns ``(job, reused)``.
+
+        The job is keyed by the file content, so a moved or renamed copy is reused.
+        """
+        resolved = self._local_pdf(path)
+        data = _read_pdf(resolved, self._settings.web.max_pdf_mb)
+        page_id = hashlib.sha256(data).hexdigest()[:16]
+        previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
+        if not force and (reusable := _reusable(previous)):
+            return reusable, True
+        pdf = await self._pdf.extract(data, fallback_title=resolved.stem)
+        uri = resolved.as_uri()
+        metadata = _pdf_metadata(pdf, page_id, uri, uri, "local file")
+        return self._store(metadata, pdf.blocks, PDF_PROVIDER, len(previous)), False
+
+    def _local_pdf(self, raw: str) -> Path:
+        expanded = Path(raw.strip()).expanduser()
+        if not expanded.is_absolute():
+            raise _path_error(
+                ErrorCode.VALIDATION_ERROR,
+                f"'{raw}' is not an absolute path.",
+                "Give the absolute path of the PDF (or one starting with ~).",
+            )
+        resolved = expanded.resolve()
+        roots = [root.resolve() for root in self._settings.web.pdf_dirs]
+        if not any(resolved.is_relative_to(root) for root in roots):
+            raise _path_error(
+                ErrorCode.PATH_REJECTED,
+                f"'{resolved}' is outside the folders allowed for PDFs.",
+                "Move the file into an allowed folder or add its folder to [web] pdf_dirs "
+                "in config.toml (allowed: " + ", ".join(str(r) for r in roots) + ").",
+            )
+        if not resolved.exists():
+            raise _path_error(
+                ErrorCode.VALIDATION_ERROR,
+                f"File not found: '{resolved}'.",
+                "Check the path.",
+            )
+        if not resolved.is_file():
+            raise _path_error(
+                ErrorCode.VALIDATION_ERROR,
+                f"'{resolved}' is not a file.",
+                "Give the path of a PDF file.",
+            )
+        return resolved
 
     def _x_post(self, url: str) -> str | None:
         """The canonical status URL of an X post, or None for any other URL."""
@@ -208,6 +257,31 @@ class WebPageService:
             },
         )
         return ready
+
+
+def _path_error(code: ErrorCode, message: str, recovery: str) -> VideoKnowledgeError:
+    return VideoKnowledgeError(code, message, recovery=recovery, stage=Stage.INPUT)
+
+
+def _read_pdf(path: Path, max_mb: int) -> bytes:
+    limit = max_mb * 1024 * 1024
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise VideoKnowledgeError(
+            ErrorCode.LIMIT_EXCEEDED,
+            f"The PDF is larger than {max_mb} MB.",
+            recovery="Raise [web] max_pdf_mb if it is legitimate.",
+            stage=Stage.INPUT,
+        )
+    if b"%PDF-" not in data[:1024]:
+        raise VideoKnowledgeError(
+            ErrorCode.UNSUPPORTED_CONTENT,
+            f"'{path.name}' is not a PDF.",
+            recovery="Only PDF files are supported.",
+            stage=Stage.INPUT,
+        )
+    return data
 
 
 def _pdf_metadata(

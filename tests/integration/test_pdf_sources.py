@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -109,3 +110,117 @@ async def test_a_scanned_pdf_link_is_refused_without_a_job(pdf_settings: Setting
         assert error["code"] == "unsupported_content"
         assert "OCR" in error["message"]
     assert _web_jobs(pdf_settings) == []
+
+
+@pytest.fixture
+def docs(pdf_settings: Settings, tmp_path: Path) -> Path:
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    pdf_settings.web.pdf_dirs = [folder]
+    return folder
+
+
+async def _extract_file(settings: Settings, path: str, **extra) -> object:
+    async with Client(build_server(settings)) as client:
+        return await client.call_tool("extract_pdf_file", {"path": path, **extra})
+
+
+async def test_a_local_pdf_becomes_a_ready_job_identified_by_content(
+    pdf_settings: Settings, docs: Path
+) -> None:
+    original = docs / "informe agentes.pdf"
+    original.write_bytes(PDF)
+    async with Client(build_server(pdf_settings)) as client:
+        result = await client.call_tool("extract_pdf_file", {"path": str(original)})
+        assert not result.is_error, result.content
+        data = result.structured_content
+        assert data["status"] == "transcript_ready" and data["reused"] is False
+        assert data["url"] == original.resolve().as_uri()
+        assert data["title"] == "Informe sobre agentes de programación"
+        assert data["blocks"] == 3
+        assert "get_transcript" in data["next_step"]
+
+        moved = docs / "sub" / "copia.pdf"
+        moved.parent.mkdir()
+        moved.write_bytes(PDF)
+        again = (
+            await client.call_tool("extract_pdf_file", {"path": str(moved)})
+        ).structured_content
+        assert again["reused"] is True and again["job_id"] == data["job_id"]
+        forced = (
+            await client.call_tool("extract_pdf_file", {"path": str(moved), "force": True})
+        ).structured_content
+        assert forced["reused"] is False and forced["source_id"] == data["source_id"]
+
+        saved = await client.call_tool(
+            "save_article",
+            {
+                "job_id": data["job_id"],
+                "title": "Informe sobre agentes",
+                "article_markdown": BODY,
+                "summary": "Qué dice el informe sobre agentes de programación.",
+                "draft_model": "test-model",
+            },
+        )
+        assert not saved.is_error, saved.content
+
+
+async def test_home_relative_paths_are_expanded(
+    pdf_settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf_settings.web.pdf_dirs = [tmp_path]
+    (tmp_path / "a.pdf").write_bytes(PDF)
+    result = await _extract_file(pdf_settings, "~/a.pdf")
+    assert not result.is_error, result.content
+
+
+@pytest.mark.parametrize(
+    ("make", "code", "fragment"),
+    [
+        (lambda docs, tmp: "relativo.pdf", "validation_error", "absolute"),
+        (lambda docs, tmp: str(docs / "no-existe.pdf"), "validation_error", "not found"),
+        (lambda docs, tmp: str(docs), "validation_error", "not a file"),
+        (lambda docs, tmp: str(_write(tmp / "fuera.pdf", PDF)), "path_rejected", "pdf_dirs"),
+        (
+            lambda docs, tmp: str(_link(docs / "enlace.pdf", _write(tmp / "fuera2.pdf", PDF))),
+            "path_rejected",
+            "pdf_dirs",
+        ),
+        (
+            lambda docs, tmp: str(_write(docs / "nota.pdf", b"solo texto")),
+            "unsupported_content",
+            "not a PDF",
+        ),
+    ],
+)
+async def test_bad_local_paths_are_refused_without_a_job(
+    pdf_settings: Settings, docs: Path, tmp_path: Path, make, code: str, fragment: str
+) -> None:
+    result = await _extract_file(pdf_settings, make(docs, tmp_path))
+    assert result.is_error
+    error = _error(result)
+    assert error["code"] == code
+    assert fragment in error["message"] + (error.get("recovery") or "")
+    assert _web_jobs(pdf_settings) == []
+
+
+async def test_a_local_pdf_over_the_size_limit_is_refused(
+    pdf_settings: Settings, docs: Path
+) -> None:
+    pdf_settings.web.max_pdf_mb = 1
+    big = _write(docs / "grande.pdf", b"%PDF-1.4\n" + b"x" * (1024 * 1024 + 10))
+    result = await _extract_file(pdf_settings, str(big))
+    error = _error(result)
+    assert error["code"] == "limit_exceeded"
+    assert "max_pdf_mb" in (error.get("recovery") or "")
+
+
+def _write(path: Path, data: bytes) -> Path:
+    path.write_bytes(data)
+    return path
+
+
+def _link(link: Path, target: Path) -> Path:
+    link.symlink_to(target)
+    return link

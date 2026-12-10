@@ -42,6 +42,11 @@ js_runtimes = ["node"]                 # yt-dlp needs a JS runtime for YouTube
 # extract_timeout_seconds = 60
 # min_words = 150                        # fewer words: the page is rejected as not an article
 # x_article_api = "https://api.fxtwitter.com"  # X Articles are read here; the post URL is sent to it
+# pdftotext_binary = "pdftotext"         # PDFs (links and local files); poppler
+# pdfinfo_binary = "pdfinfo"
+# max_pdf_mb = 50
+# max_pdf_pages = 500                    # later pages are not read
+# pdf_dirs = ["~"]                       # extract_pdf_file reads only inside these folders
 # user_agent = "Mozilla/5.0 ..."         # defaults to a desktop Chrome string
 
 [transcription]

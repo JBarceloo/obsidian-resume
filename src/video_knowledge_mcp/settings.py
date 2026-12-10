@@ -158,6 +158,14 @@ class WebSettings(_Section):
     min_words: int = Field(default=150, ge=0)
     max_pdf_mb: int = Field(default=50, ge=1, le=500)
     max_pdf_pages: int = Field(default=500, ge=1)
+    # extract_pdf_file reads local PDFs only inside these folders (symlinks resolved).
+    pdf_dirs: list[Path] = Field(default_factory=lambda: [Path("~")], min_length=1)
+
+    @field_validator("pdf_dirs", mode="after")
+    @classmethod
+    def _expand_pdf_dirs(cls, value: list[Path]) -> list[Path]:
+        return [Path(os.path.expandvars(str(p))).expanduser() for p in value]
+
     # X Articles are read from this public FxTwitter API (X serves them only to its app).
     x_article_api: str = "https://api.fxtwitter.com"
 

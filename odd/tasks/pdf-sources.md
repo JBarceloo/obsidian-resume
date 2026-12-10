@@ -17,7 +17,7 @@ Branch: `main` (user rule: work on main). Delivery: `ask-on-risk`. Test runner: 
 |----|-------|-------|--------|--------|
 | T1 | S2 | inline (core extractor + settings + doctor; Risk: none) | done | feat(pdf) extractor commit |
 | T2 | S3 | inline (fetcher returns bytes for PDF; Risk: item 3 check — shared fetcher, existing page tests pin it) | done | feat(pdf) links commit |
-| T3 | S4, S5 | inline (new tool; Risk: item 2 — reads local files, guarded by allowed dirs and %PDF- magic) | pending | |
+| T3 | S4, S5 | inline (new tool; Risk: item 2 — reads local files, guarded by allowed dirs and %PDF- magic) | done (verify pending) | feat(pdf) local files commit |
 
 ## Log
 
@@ -26,3 +26,4 @@ Branch: `main` (user rule: work on main). Delivery: `ask-on-risk`. Test runner: 
 - **L3 (evidence):** `pdftotext 26.11.0` and `pdfinfo` read the PDF from stdin (`- -`); `pdfinfo -isodates` gives ISO dates. No CI in the repo; integration tests that need the binaries skip when they are missing.
 - **L4 (evidence, T1):** `web/pdf.py` (`PdfExtractor`, `text_blocks`, `parse_pdfinfo`), settings `pdftotext_binary`, `pdfinfo_binary`, `max_pdf_mb`, `max_pdf_pages`, doctor `pdftotext` check. Tests written before the code (13 in `tests/unit/test_pdf.py` with a real generated PDF via `tests.fakes.make_pdf`, 2 doctor tests observed RED then GREEN). `uv run pytest`: 396 passed; ruff clean.
 - **L5 (evidence, T2):** `WebFetcher.fetch` accepts `application/pdf`, `application/x-pdf` and `application/octet-stream` when the body has `%PDF-` in its first 1 KB, returns raw bytes (`FetchedPage.data`), with its own `max_pdf_mb` limit; `fetch_json` still refuses PDFs. `WebPageService` routes PDFs to `PdfExtractor` (provider `pdftotext`, title from metadata → first line → file name). RED observed (9 fetcher tests, 2 integration tests), then GREEN; existing HTML page tests unchanged and passing (only the refusal message changed to "not an HTML page or a PDF"). `uv run pytest`: 404 passed; ruff clean.
+- **L6 (evidence, T3):** `WebPageService.extract_file` + tool `extract_pdf_file`; `[web] pdf_dirs` (default `["~"]`, expanded). Order of checks: absolute path → resolved inside `pdf_dirs` (before any existence check, so nothing outside leaks) → exists → regular file → read at most `max_pdf_mb`+1 bytes → `%PDF-` in the first 1 KB. Job id = sha256 of the content; URL = `file://` URI. RED observed (9 integration tests erroring/failing), then GREEN. Docs: README "PDFs" section and security notes, tools table, config example, server instructions, video-knowledge skill v1.5. `uv run pytest`: 413 passed; ruff clean. Risk item 2 (local file reads) → independent verifier.

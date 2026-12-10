@@ -6,6 +6,8 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
+from ..container import AppContainer
+from ..jobs.repository import JobRecord
 from ..models import JobStatus, WebMetadata
 from ..writing import WritingProfile, writing_profile
 from .common import container, tool_errors
@@ -75,27 +77,63 @@ def register(mcp: MCPServer) -> None:
     ) -> WebPageResult:
         app = container(ctx)
         job, reused = await app.web.extract(url, force=force)
-        metadata = WebMetadata.model_validate(job.metadata or {})
-        result = job.result or {}
-        existing = await app.find_existing_article(job.platform, job.video_id)
-        characters = int(result.get("characters") or 0)
-        return WebPageResult(
-            job_id=job.job_id,
-            status=job.status,
-            reused=reused,
-            source_id=metadata.source_key,
-            url=metadata.canonical_url,
-            title=metadata.title,
-            site_name=metadata.site_name,
-            author=metadata.author,
-            published_at=metadata.published_at,
-            language=metadata.language,
-            word_count=metadata.word_count,
-            characters=characters,
-            blocks=int(result.get("segments") or 0),
-            writing_profile=writing_profile(
-                characters=characters, duration_seconds=None, speakers=None
-            ),
-            existing_article=existing,
-            next_step=_next_step(existing),
-        )
+        return await _result(app, job, reused)
+
+    @mcp.tool(
+        name="extract_pdf_file",
+        description=(
+            "Extract the text of a PDF file on this computer (a downloaded paper, report or "
+            "ebook) with pdftotext. The file must be inside a folder of [web] pdf_dirs "
+            "(default: the home folder). Runs in one call and returns a job_id that is "
+            "already transcript_ready: read the text with get_transcript and save the article "
+            "with save_article. The same file content is reused unless force=true. For a PDF "
+            "link use extract_web_page."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        structured_output=True,
+    )
+    @tool_errors
+    async def extract_pdf_file(
+        path: Annotated[
+            str, Field(description="Absolute path of the PDF (~ allowed).", max_length=4096)
+        ],
+        ctx: Context,
+        force: Annotated[
+            bool, Field(description="Extract again even if this file was already extracted.")
+        ] = False,
+    ) -> WebPageResult:
+        app = container(ctx)
+        job, reused = await app.web.extract_file(path, force=force)
+        return await _result(app, job, reused)
+
+
+async def _result(app: AppContainer, job: JobRecord, reused: bool) -> WebPageResult:
+    metadata = WebMetadata.model_validate(job.metadata or {})
+    result = job.result or {}
+    existing = await app.find_existing_article(job.platform, job.video_id)
+    characters = int(result.get("characters") or 0)
+    return WebPageResult(
+        job_id=job.job_id,
+        status=job.status,
+        reused=reused,
+        source_id=metadata.source_key,
+        url=metadata.canonical_url,
+        title=metadata.title,
+        site_name=metadata.site_name,
+        author=metadata.author,
+        published_at=metadata.published_at,
+        language=metadata.language,
+        word_count=metadata.word_count,
+        characters=characters,
+        blocks=int(result.get("segments") or 0),
+        writing_profile=writing_profile(
+            characters=characters, duration_seconds=None, speakers=None
+        ),
+        existing_article=existing,
+        next_step=_next_step(existing),
+    )
