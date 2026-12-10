@@ -17,12 +17,15 @@ from ..jobs.manager import idempotency_key
 from ..jobs.repository import JobRecord, Repository, now_iso
 from ..models import JobStatus, TranscriptResult, TranscriptSegment, WebMetadata
 from ..settings import Settings
+from ..video.url_parser import parse_video_url
 from .extractor import DefuddleExtractor, split_blocks
 from .fetcher import WebFetcher
 from .url import normalize_web_url, page_id_for
+from .x_article import parse_article
 
 WEB_PLATFORM = "web"
 WEB_PROVIDER = "defuddle"
+X_ARTICLE_PROVIDER = "fxtwitter"
 
 
 class WebPageService:
@@ -47,14 +50,15 @@ class WebPageService:
                 recovery="Set [web] enabled = true in config.toml and restart the server.",
                 stage=Stage.CONFIGURATION,
             )
+        x_post = self._x_post(url)
+        if x_post is not None:
+            return await self._extract_x_article(x_post, force=force)
         requested = normalize_web_url(url, self._settings.extractor.allowed_domains)
         page = await self._fetcher.fetch(requested)
         page_id = page_id_for(page.final_url)
         previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
-        if not force:
-            for job in previous:
-                if job.status != JobStatus.FAILED:
-                    return job, True
+        if not force and (reusable := _reusable(previous)):
+            return reusable, True
 
         extracted = await self._extractor.extract(page.html, page.final_url)
         blocks = split_blocks(extracted.markdown)
@@ -79,11 +83,73 @@ class WebPageService:
             domain=extracted.domain or host,
             word_count=extracted.word_count,
         )
+        return self._store(metadata, blocks, WEB_PROVIDER, len(previous)), False
+
+    def _x_post(self, url: str) -> str | None:
+        """The canonical status URL of an X post, or None for any other URL."""
+        try:
+            ref = parse_video_url(url, self._settings.extractor.allowed_domains)
+        except VideoKnowledgeError:
+            if "/i/article/" in url.lower():
+                raise VideoKnowledgeError(
+                    ErrorCode.UNSUPPORTED_CONTENT,
+                    "This is the link of an X Article, which cannot be read directly.",
+                    recovery=(
+                        "Paste the URL of the X post that shares it (x.com/<user>/status/<id>)."
+                    ),
+                    stage=Stage.INPUT,
+                ) from None
+            return None
+        return ref.canonical_url if ref.platform == "x" else None
+
+    async def _extract_x_article(self, post_url: str, *, force: bool) -> tuple[JobRecord, bool]:
+        api = self._settings.web.x_article_api.rstrip("/") + urlsplit(post_url).path
+        article = parse_article(await self._fetcher.fetch_json(api))
+        if article is None:
+            raise VideoKnowledgeError(
+                ErrorCode.UNSUPPORTED_CONTENT,
+                "This X post is not an article (long-form text).",
+                recovery="For a video post use inspect_video and start_transcription.",
+                stage=Stage.EXTRACTION,
+            )
+        canonical = article.canonical_url or post_url
+        page_id = page_id_for(canonical)
+        previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
+        if not force and (reusable := _reusable(previous)):
+            return reusable, True
+        blocks = split_blocks(article.markdown)
+        if not blocks:
+            raise VideoKnowledgeError(
+                ErrorCode.UNSUPPORTED_CONTENT,
+                "The X article has no text.",
+                recovery="Open the post in a browser to check it.",
+                stage=Stage.EXTRACTION,
+            )
+        metadata = WebMetadata(
+            page_id=page_id,
+            canonical_url=canonical,
+            requested_url=post_url,
+            title=article.title,
+            site_name="X",
+            author=article.author,
+            published_at=article.published_at,
+            language=article.language,
+            description=article.description,
+            domain="x.com",
+            word_count=len(article.markdown.split()),
+        )
+        return self._store(metadata, blocks, X_ARTICLE_PROVIDER, len(previous)), False
+
+    def _store(
+        self, metadata: WebMetadata, blocks: list[str], provider: str, revision: int
+    ) -> JobRecord:
+        """Create a job that is already transcript_ready, holding the page text."""
+        page_id = metadata.page_id
         result = TranscriptResult(
             segments=[TranscriptSegment(start=0, text=block) for block in blocks],
-            language=extracted.language,
+            language=metadata.language,
             method="extraction",
-            provider=WEB_PROVIDER,
+            provider=provider,
             source_format="markdown",
         )
         timestamp = now_iso()
@@ -91,17 +157,17 @@ class WebPageService:
             job_id=uuid.uuid4().hex[:12],
             # The revision keeps keys unique when a page is extracted again.
             idempotency_key=idempotency_key(
-                WEB_PLATFORM, page_id, self._settings.vault.path, len(previous)
+                WEB_PLATFORM, page_id, self._settings.vault.path, revision
             ),
             platform=WEB_PLATFORM,
             video_id=page_id,
-            canonical_url=page.final_url,
+            canonical_url=metadata.canonical_url,
             title=metadata.title,
             status=JobStatus.CREATED,
             progress=0.5,
             stage_message="Storing page text",
-            language=extracted.language,
-            provider=WEB_PROVIDER,
+            language=metadata.language,
+            provider=provider,
             metadata=metadata.model_dump(mode="json"),
             created_at=timestamp,
             updated_at=timestamp,
@@ -132,4 +198,8 @@ class WebPageService:
                 "speakers": 0,
             },
         )
-        return ready, False
+        return ready
+
+
+def _reusable(jobs: list[JobRecord]) -> JobRecord | None:
+    return next((job for job in jobs if job.status != JobStatus.FAILED), None)

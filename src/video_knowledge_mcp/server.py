@@ -43,7 +43,8 @@ Confident backlinks are appended to related notes; everything else is returned a
 8. Reply to the user only with the result: created paths, relations, backlinks, new concepts, \
 pending proposals (apply_graph_changes only after the user approves) and incidents.
 
-Workflow when the user pastes a web article URL (blog post, news page; not YouTube/X):
+Workflow when the user pastes a web article URL (blog post, news page; not YouTube/X), or an \
+X post that is an article (long-form text; inspect_video says so):
 1. extract_web_page(url) fetches and extracts the page in one call; the job is already \
 transcript_ready. If existing_article is set, report its path and stop unless the user asks to \
 update it. An error (page_unavailable, unsupported_content…) is final: report it and never write \

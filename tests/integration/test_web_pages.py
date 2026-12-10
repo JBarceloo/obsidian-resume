@@ -172,3 +172,122 @@ async def test_disabled_web_articles_are_reported(web_settings: Settings) -> Non
         assert result.is_error
         assert "[web] enabled" in _error(result)["recovery"]
     assert _web_jobs(web_settings) == []
+
+
+X_POST = "https://x.com/antibearthesis/status/2130369758831034744"
+X_PARAGRAPH = "Wealth is the number of months you can say no to a boss. " * 30
+X_TWEET = {
+    "code": 200,
+    "message": "OK",
+    "tweet": {
+        "url": X_POST,
+        "id": "2130369758831034744",
+        "lang": "en",
+        "author": {"name": "Noah", "screen_name": "antibearthesis"},
+        "article": {
+            "id": "2130338032037294080",
+            "title": "How to master the game of money",
+            "preview_text": "One page, one day a year.",
+            "created_at": "2026-12-08T18:31:45.000Z",
+            "content": {
+                "blocks": [
+                    {"type": "header-one", "text": "1. Nobody can predict the market."},
+                    {"type": "unstyled", "text": X_PARAGRAPH.strip()},
+                    {
+                        "type": "atomic",
+                        "text": " ",
+                        "entityRanges": [{"key": 0, "offset": 0, "length": 1}],
+                    },
+                    {"type": "unordered-list-item", "text": "Runway"},
+                    {"type": "unordered-list-item", "text": "Enough"},
+                ],
+                "entityMap": [{"key": "0", "value": {"type": "MEDIA", "data": {}}}],
+            },
+        },
+    },
+}
+
+
+@pytest.fixture
+def x_settings(web_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        if request.url.host != "api.fxtwitter.com":
+            return httpx2.Response(500)
+        json_headers = {"content-type": "application/json; charset=utf-8"}
+        if request.url.path == "/antibearthesis/status/2130369758831034744":
+            return httpx2.Response(200, headers=json_headers, content=json.dumps(X_TWEET).encode())
+        if request.url.path == "/u/status/1":
+            plain = {"code": 200, "tweet": {"id": "1", "text": "a video post", "article": None}}
+            return httpx2.Response(200, headers=json_headers, content=json.dumps(plain).encode())
+        return httpx2.Response(404, headers=json_headers, content=b'{"code": 404}')
+
+    async def resolve(_host: str) -> list[str]:
+        return ["93.184.216.34"]
+
+    def fetcher(web: object) -> WebFetcher:
+        return WebFetcher(web, resolver=resolve, transport=httpx2.MockTransport(handler))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(container_module, "WebFetcher", fetcher)
+    return seen
+
+
+async def test_an_x_article_post_becomes_a_ready_job(
+    web_settings: Settings, x_settings: list[httpx2.Request]
+) -> None:
+    async with Client(build_server(web_settings)) as client:
+        result = await client.call_tool("extract_web_page", {"url": X_POST + "?s=20"})
+        assert not result.is_error, result.content
+        data = result.structured_content
+        assert data["status"] == "transcript_ready"
+        assert data["url"] == X_POST
+        assert data["title"] == "How to master the game of money"
+        assert data["author"] == "Noah (@antibearthesis)"
+        assert data["site_name"] == "X"
+        assert data["published_at"] == "2026-12-08"
+        assert data["language"] == "en"
+        assert data["blocks"] == 3
+        assert data["word_count"] > 300
+
+        text = await client.call_tool("get_transcript", {"job_id": data["job_id"]})
+        body = text.structured_content["text"]
+        assert body.startswith("# 1. Nobody can predict the market.\n\nWealth is")
+        assert body.endswith("- Runway\n- Enough")
+
+        again = await client.call_tool("extract_web_page", {"url": X_POST})
+        assert again.structured_content["reused"] is True
+    assert next(str(r.url) for r in x_settings) == (
+        "https://api.fxtwitter.com/antibearthesis/status/2130369758831034744"
+    )
+
+
+async def test_an_x_post_without_an_article_points_to_the_video_tools(
+    web_settings: Settings, x_settings: list[httpx2.Request]
+) -> None:
+    async with Client(build_server(web_settings)) as client:
+        result = await client.call_tool("extract_web_page", {"url": "https://x.com/u/status/1"})
+        assert result.is_error
+        error = _error(result)
+        assert error["code"] == "unsupported_content"
+        assert "start_transcription" in error["recovery"]
+    assert _web_jobs(web_settings) == []
+
+
+async def test_a_missing_x_post_is_page_unavailable(
+    web_settings: Settings, x_settings: list[httpx2.Request]
+) -> None:
+    async with Client(build_server(web_settings)) as client:
+        result = await client.call_tool("extract_web_page", {"url": "https://x.com/u/status/2"})
+        assert _error(result)["code"] == "page_unavailable"
+
+
+async def test_an_x_article_link_asks_for_the_post_url(web_settings: Settings) -> None:
+    async with Client(build_server(web_settings)) as client:
+        result = await client.call_tool(
+            "extract_web_page", {"url": "https://x.com/i/article/2130338032037294080"}
+        )
+        error = _error(result)
+        assert error["code"] == "unsupported_content"
+        assert "/status/" in error["recovery"]

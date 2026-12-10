@@ -148,6 +148,8 @@ class WebSettings(_Section):
     max_redirects: int = Field(default=5, ge=0, le=10)
     extract_timeout_seconds: int = Field(default=60, ge=5)
     min_words: int = Field(default=150, ge=0)
+    # X Articles are read from this public FxTwitter API (X serves them only to its app).
+    x_article_api: str = "https://api.fxtwitter.com"
 
 
 class MediaSettings(_Section):

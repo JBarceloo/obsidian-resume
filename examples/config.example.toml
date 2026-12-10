@@ -39,6 +39,7 @@ js_runtimes = ["node"]                 # yt-dlp needs a JS runtime for YouTube
 # max_redirects = 5
 # extract_timeout_seconds = 60
 # min_words = 150                        # fewer words: the page is rejected as not an article
+# x_article_api = "https://api.fxtwitter.com"  # X Articles are read here; the post URL is sent to it
 # user_agent = "Mozilla/5.0 ..."         # defaults to a desktop Chrome string
 
 [transcription]

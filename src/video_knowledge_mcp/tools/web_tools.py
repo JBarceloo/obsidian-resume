@@ -52,7 +52,9 @@ def register(mcp: MCPServer) -> None:
             "Fetch a public web article (blog post, news page) and extract its main text with "
             "Defuddle. Runs in one call and returns a job_id that is already transcript_ready: "
             "read the text with get_transcript and save the article with save_article. "
-            "YouTube/X URLs are refused (use start_transcription). The same page is reused "
+            "An X post that is an article (long-form text) is read through the FxTwitter "
+            "API. Other YouTube/X URLs are refused (use start_transcription). The same page "
+            "is reused "
             "unless force=true."
         ),
         annotations=ToolAnnotations(

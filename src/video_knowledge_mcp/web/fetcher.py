@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -22,7 +23,9 @@ from .url import normalize_hop_url
 
 Resolver = Callable[[str], Awaitable[list[str]]]
 
-_HTML_TYPES = {"text/html", "application/xhtml+xml"}
+_HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+_JSON_TYPES = frozenset({"application/json"})
+_HTML_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
@@ -95,6 +98,19 @@ class WebFetcher:
         self._transport = transport
 
     async def fetch(self, url: str) -> FetchedPage:
+        return await self._get(url, _HTML_ACCEPT, _HTML_TYPES)
+
+    async def fetch_json(self, url: str) -> object:
+        """A JSON API response, with the same address checks and limits as a page."""
+        page = await self._get(url, "application/json", _JSON_TYPES)
+        try:
+            return json.loads(page.html)
+        except json.JSONDecodeError as exc:
+            raise _access_error(
+                ErrorCode.PAGE_UNAVAILABLE, "The service returned invalid JSON.", "Retry later."
+            ) from exc
+
+    async def _get(self, url: str, accept: str, types: frozenset[str]) -> FetchedPage:
         current = normalize_hop_url(url)
         requested = current
         timeout = self._settings.timeout_seconds
@@ -107,7 +123,7 @@ class WebFetcher:
                 timeout=timeout,
                 headers={
                     "User-Agent": self._settings.user_agent,
-                    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+                    "Accept": accept,
                 },
             ) as client:
                 for _ in range(self._settings.max_redirects + 1):
@@ -121,7 +137,7 @@ class WebFetcher:
                             continue
                         if not 200 <= response.status_code < 300:
                             raise _status_error(response.status_code)
-                        html = await self._read_body(response)
+                        html = await self._read_body(response, types)
                         return FetchedPage(requested, current, html)
         except httpx2.InvalidURL as exc:
             raise VideoKnowledgeError(
@@ -172,10 +188,10 @@ class WebFetcher:
                 stage=Stage.INPUT,
             )
 
-    async def _read_body(self, response: httpx2.Response) -> str:
+    async def _read_body(self, response: httpx2.Response, types: frozenset[str]) -> str:
         limit = self._settings.max_page_mb * 1024 * 1024
         mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if mime not in _HTML_TYPES:
+        if mime not in types:
             hint = " PDFs are not supported yet." if mime == "application/pdf" else ""
             raise VideoKnowledgeError(
                 ErrorCode.UNSUPPORTED_CONTENT,
