@@ -128,7 +128,7 @@ Paste the URL of a blog post or news page and the agent calls `extract_web_page`
 
 ## Several URLs at once
 
-Paste up to 10 URLs in one message (videos, web articles and X Articles can be mixed). The agent calls `start_batch`, which starts every video job in the background, extracts every page right away and reports, per URL, the job, an existing article or the error; one failing URL never stops the others. The agent then writes the articles one at a time, so later ones can link to earlier ones.
+Paste up to 10 URLs in one message (videos, web articles and X Articles can be mixed). The agent calls `start_batch`, which starts every video job in the background, extracts every page right away and reports, per URL, the job, an existing article or the error; one failing URL never stops the others. In a batch every X post is first checked as an X Article, so its URL is also sent to the FxTwitter API. The agent then writes the articles one at a time, so later ones can link to earlier ones.
 
 ## Ask your vault
 
