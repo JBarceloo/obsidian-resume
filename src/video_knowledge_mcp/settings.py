@@ -99,6 +99,7 @@ class VaultSettings(_Section):
     default_concept_folder: str = "General"
     dashboards_dir: str = "Dashboards"
     web_sources_dir: str = "Sources/Web"
+    syntheses_dir: str = "Syntheses"
     create_concept_notes: bool = True
     # Folders the knowledge graph never reads or writes (relative to the vault).
     excluded_folders: list[str] = Field(default_factory=lambda: [".obsidian", ".trash", ".git"])

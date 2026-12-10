@@ -31,7 +31,7 @@ Paste a YouTube or X video URL, or the URL of a web article, into Claude Code or
    ```
 4. In the chat, paste a URL: `https://www.youtube.com/watch?v=…` or a blog post. The agent returns the article path, the transcript path, the relations it created and any pending proposals.
 
-The bundled skill `skills/video-knowledge/SKILL.md` tells the agent the workflow. Link it into your shared skills folder: `ln -s ~/Dev/obsidian-resume/skills/video-knowledge ~/.agents/skills/video-knowledge` (then into `~/.claude/skills/` and `~/.gemini/skills/` if those folders are not already linked).
+The bundled skills tell the agent the workflows: `skills/video-knowledge` (videos and web articles) and `skills/vault-knowledge` (questions and syntheses over the vault). Link them into your shared skills folder: `ln -s ~/Dev/obsidian-resume/skills/video-knowledge ~/.agents/skills/video-knowledge` and the same for `vault-knowledge` (then into `~/.claude/skills/` and `~/.gemini/skills/` if those folders are not already linked).
 
 ## Windows
 
@@ -126,6 +126,13 @@ Paste the URL of a blog post or news page and the agent calls `extract_web_page`
 - The same page (same URL after redirects, without `utm_*` and similar tracking parameters) is extracted once. Ask the agent to update the article to replace it.
 - Settings live under `[web]` in `config.toml` (see `examples/config.example.toml`). `doctor` shows a warning when Defuddle is missing; videos keep working.
 
+## Ask your vault
+
+Ask the agent what your vault says about a subject ("¿qué dice mi vault sobre los agentes de IA?") and it answers only from your notes, citing each one as a wikilink and saying what the vault does not cover. Ask for a synthesis ("haz una síntesis de mis notas sobre finanzas personales") and it saves a note that combines at least two of them.
+
+- `list_topic_notes(topic)` lists every note of a topic (articles, concepts and syntheses whose `topics` link the hub) with type, summary and date.
+- `save_synthesis_note` writes `Syntheses/<title>.md` with `type: synthesis`, the question it answers, its topics and a `Fuentes` section linking every source. Sources must be existing notes, never transcripts or page sources. An existing synthesis is replaced only when you ask for it.
+
 ## What gets written
 
 | Note | Location | Contents |
@@ -135,6 +142,7 @@ Paste the URL of a blog post or news page and the agent calls `extract_web_page`
 | Page source | `Sources/Web/Title - Source.md` | The extracted page Markdown in its original language, linked to the article. Wikilinks, comments, active HTML and code blocks a plugin could run (such as `dataviewjs`) are neutralized |
 | Transcript | `Sources/Transcripts/Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
 | Topic hub | `Topics/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
+| Synthesis | `Syntheses/Title.md` | Only when you ask for one: a Spanish text combining at least two notes (agreements, disagreements, open questions), its question, topics and sources |
 | Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links the topic hub named after its folder |
 | Dashboard | `Dashboards/Video Library.base` | Obsidian Base of video and web articles: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
 
@@ -180,6 +188,7 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 | Video | `inspect_video`, `get_video_metadata`, `get_available_transcripts`, `start_transcription`, `get_job_status`, `get_transcript`, `get_transcript_chunk`, `get_media_metadata` |
 | Web | `extract_web_page` (then `get_job_status`, `get_transcript`, `get_transcript_chunk`) |
 | Article | `get_article_guidelines`, `save_article` (`save_video_article` is an alias) |
+| Ask | `list_topic_notes`, `save_synthesis_note` |
 | Graph | `search_vault`, `get_note`, `find_related_notes`, `find_duplicate_notes`, `propose_graph_changes`, `apply_graph_changes`, `list_graph_proposals`, `create_concept_note`, `get_related_documents` |
 
 Differences from the spec's tool table: `save_article` takes the `job_id` and writes the stored transcript or page text itself (the agent never re-sends it); `propose_graph_changes` takes justified `relations` instead of raw candidate paths; `list_graph_proposals` was added for the review workflow.
@@ -202,4 +211,5 @@ uv run ruff check && uv run ruff format --check
 - Jobs interrupted by a server restart are marked failed; start them again.
 - Web extraction cannot run JavaScript: pages that render their text in the browser, or need a login, are refused. PDFs are not supported yet.
 - X Articles depend on the third-party FxTwitter API; images inside them are not kept.
+- Topic hubs do not list syntheses in their own section yet; a synthesis links its hubs through `topics`, so it shows in the hub's backlinks and in the graph.
 - Defuddle was compared against trafilatura on four real pages; the fetch path itself is covered by simulated HTTP tests.

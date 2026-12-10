@@ -19,6 +19,7 @@ topics_dir = "Topics"                   # topic hubs
 default_concept_folder = "General"
 dashboards_dir = "Dashboards"
 web_sources_dir = "Sources/Web"         # extracted web page text
+syntheses_dir = "Syntheses"             # synthesis notes (save_synthesis_note)
 create_concept_notes = true            # false: concept notes are only proposed
 excluded_folders = [".obsidian", ".trash", ".git"]
 
