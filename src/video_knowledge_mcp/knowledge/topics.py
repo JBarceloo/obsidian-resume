@@ -21,6 +21,7 @@ from pathlib import PurePosixPath
 from ..errors import ErrorCode, VideoKnowledgeError
 from ..settings import Settings
 from ..vault import frontmatter
+from ..vault.dashboard import NEW_TYPE_FILTER
 from ..vault.filesystem import FilesystemVault
 from ..vault.paths import safe_filename
 from .index import VaultIndex, fold
@@ -41,8 +42,7 @@ desde su propiedad `topics`.
 ```base
 filters:
   and:
-    - 'type == "video-article"'
-    - 'file.hasLink(this.file)'
+@@ARTICLE_TYPE_FILTER@@    - 'file.hasLink(this.file)'
 views:
   - type: table
     name: Artículos
@@ -70,7 +70,7 @@ views:
       - file.name
       - sources
 ```
-"""
+""".replace("@@ARTICLE_TYPE_FILTER@@", NEW_TYPE_FILTER)
 
 
 @dataclass

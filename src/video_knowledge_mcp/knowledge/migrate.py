@@ -13,8 +13,9 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..errors import VideoKnowledgeError
+from ..errors import ErrorCode, VideoKnowledgeError
 from ..vault import frontmatter
+from ..vault.dashboard import DASHBOARD_NAME, NEW_TYPE_FILTER, OLD_TYPE_FILTER
 from .topics import TopicResolution
 
 if TYPE_CHECKING:
@@ -61,6 +62,76 @@ async def link_topics(app: AppContainer, *, dry_run: bool) -> MigrationReport:
             report.changed.append(record.path)
     report.hubs = list(dict.fromkeys(report.hubs))
     return report
+
+
+@dataclass
+class BasesReport:
+    """Outcome per target: ``path -> status`` (see the ``BASES_*`` constants)."""
+
+    results: dict[str, str] = field(default_factory=dict)
+
+    def paths(self, status: str) -> list[str]:
+        return [p for p, s in self.results.items() if s == status]
+
+    @property
+    def has_problems(self) -> bool:
+        return any(s in (BASES_CONFLICT, BASES_ERROR) for s in self.results.values())
+
+
+BASES_UPGRADED = "upgraded"
+BASES_WOULD_UPGRADE = "would upgrade"
+BASES_UP_TO_DATE = "up to date"
+BASES_CUSTOMIZED = "skipped (customized)"
+BASES_MISSING = "missing"
+BASES_CONFLICT = "conflict (changed while upgrading, skipped)"
+BASES_ERROR = "error"
+
+
+async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
+    """Make the generated dashboard and topic hubs list web articles too.
+
+    Only the exact generated filter line is replaced; a file that does not
+    contain it (a customized one) is left untouched. Writes are guarded by the
+    sha256 read just before the edit.
+    """
+    report = BasesReport()
+    vault_settings = app.settings.vault
+    dashboard = f"{vault_settings.dashboards_dir.rstrip('/')}/{DASHBOARD_NAME}"
+    targets: list[tuple[str, tuple[str, ...]]] = []
+    if app.vault.paths.resolve(dashboard, suffixes=(".base",)).is_file():
+        targets.append((dashboard, (".base",)))
+    else:
+        report.results[dashboard] = BASES_MISSING
+    topics_root = vault_settings.topics_dir.rstrip("/") + "/"
+    for path in app.vault.iter_note_paths():
+        if not path.startswith(topics_root):
+            continue
+        note = app.vault.read_note(path)
+        if note.properties.get("type") == "topic":
+            targets.append((path, (".md",)))
+    for path, suffixes in targets:
+        report.results[path] = await _upgrade_one(app, path, suffixes, dry_run)
+    return report
+
+
+async def _upgrade_one(
+    app: AppContainer, path: str, suffixes: tuple[str, ...], dry_run: bool
+) -> str:
+    note = app.vault.read_note(path, suffixes=suffixes)
+    if NEW_TYPE_FILTER in note.text:
+        return BASES_UP_TO_DATE
+    if note.text.count(OLD_TYPE_FILTER) != 1:
+        return BASES_CUSTOMIZED
+    if dry_run:
+        return BASES_WOULD_UPGRADE
+    updated = note.text.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER)
+    try:
+        await app.vault.replace_note(path, updated, expected_sha256=note.sha256, suffixes=suffixes)
+    except VideoKnowledgeError as exc:
+        return BASES_CONFLICT if exc.code == ErrorCode.CONFLICT else BASES_ERROR
+    if suffixes == (".md",):
+        app.graph.notify_changed(path, note.sha256, updated)
+    return BASES_UPGRADED
 
 
 async def _rewrite(

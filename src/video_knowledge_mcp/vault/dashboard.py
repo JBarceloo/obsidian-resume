@@ -15,11 +15,21 @@ from .paths import VaultPaths
 
 DASHBOARD_NAME = "Video Library.base"
 
-DASHBOARD_TEMPLATE = """\
+# The generated type filter, before and after web articles were added. The
+# ``upgrade-bases`` command swaps exactly OLD_TYPE_FILTER for NEW_TYPE_FILTER.
+OLD_TYPE_FILTER = """\
+    - 'type == "video-article"'
+"""
+NEW_TYPE_FILTER = """\
+    - or:
+        - 'type == "video-article"'
+        - 'type == "web-article"'
+"""
+
+DASHBOARD_TEMPLATE = f"""\
 filters:
   and:
-    - 'type == "video-article"'
-    - 'file.ext == "md"'
+{NEW_TYPE_FILTER}    - 'file.ext == "md"'
 
 properties:
   note.title:

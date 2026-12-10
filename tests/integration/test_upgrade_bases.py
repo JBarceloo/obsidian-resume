@@ -1,0 +1,153 @@
+"""``upgrade-bases``: web articles in the generated dashboard and topic hubs."""
+
+from pathlib import Path
+
+import pytest
+
+from video_knowledge_mcp import cli
+from video_knowledge_mcp.settings import Settings
+from video_knowledge_mcp.vault.dashboard import (
+    DASHBOARD_TEMPLATE,
+    NEW_TYPE_FILTER,
+    OLD_TYPE_FILTER,
+    ensure_dashboard,
+)
+
+DASHBOARD = "Dashboards/Video Library.base"
+OLD_DASHBOARD = DASHBOARD_TEMPLATE.replace(NEW_TYPE_FILTER, OLD_TYPE_FILTER)
+OLD_HUB = (
+    "---\ntype: topic\ntitle: AI\n---\n# AI\n\n## Artículos\n\n```base\nfilters:\n  and:\n"
+    f"{OLD_TYPE_FILTER}    - 'file.hasLink(this.file)'\nviews:\n  - type: table\n"
+    "    name: Artículos\n```\n"
+)
+NEW_HUB = OLD_HUB.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER)
+
+
+@pytest.fixture
+def run(settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.setattr(cli, "load_settings", lambda _path: settings)
+
+    def _run(*args: str) -> tuple[int, str]:
+        code = cli.main(["upgrade-bases", *args])
+        return code, capsys.readouterr().out
+
+    return _run
+
+
+def _write(vault: Path, rel: str, text: str) -> Path:
+    path = vault / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def test_templates_accept_both_article_types() -> None:
+    from video_knowledge_mcp.knowledge.topics import _HUB_BODY
+
+    for text in (DASHBOARD_TEMPLATE, _HUB_BODY):
+        assert '"video-article"' in text and '"web-article"' in text
+        assert NEW_TYPE_FILTER in text
+    assert OLD_TYPE_FILTER not in DASHBOARD_TEMPLATE.replace(NEW_TYPE_FILTER, "")
+
+
+def test_new_dashboard_lists_both_types_and_is_valid_yaml(settings: Settings, vault: Path) -> None:
+    import yaml
+
+    rel = ensure_dashboard(settings)
+    assert rel == DASHBOARD
+    data = yaml.safe_load((vault / rel).read_text(encoding="utf-8"))
+    assert data["filters"]["and"][0] == {"or": ['type == "video-article"', 'type == "web-article"']}
+    assert data["filters"]["and"][1] == 'file.ext == "md"'
+
+
+def test_ensure_dashboard_never_overwrites_an_old_dashboard(
+    settings: Settings, vault: Path
+) -> None:
+    _write(vault, DASHBOARD, OLD_DASHBOARD)
+    assert ensure_dashboard(settings) is None
+    assert (vault / DASHBOARD).read_text(encoding="utf-8") == OLD_DASHBOARD
+
+
+def test_upgrades_old_dashboard_and_hub_changing_only_the_filter(run, vault: Path) -> None:
+    dashboard = _write(vault, DASHBOARD, OLD_DASHBOARD)
+    hub = _write(vault, "Topics/AI.md", OLD_HUB)
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: upgraded" in out and "Topics/AI.md: upgraded" in out
+    assert "upgraded 2 of 2 file(s)" in out
+    assert dashboard.read_bytes() == DASHBOARD_TEMPLATE.encode()
+    assert hub.read_bytes() == NEW_HUB.encode()
+    assert dashboard.read_bytes().replace(NEW_TYPE_FILTER.encode(), OLD_TYPE_FILTER.encode()) == (
+        OLD_DASHBOARD.encode()
+    )
+
+
+def test_dry_run_reports_and_writes_nothing(run, vault: Path) -> None:
+    dashboard = _write(vault, DASHBOARD, OLD_DASHBOARD)
+    hub = _write(vault, "Topics/AI.md", OLD_HUB)
+    code, out = run("--dry-run")
+    assert code == 0
+    assert f"{DASHBOARD}: would upgrade" in out and "Topics/AI.md: would upgrade" in out
+    assert "would upgrade 2 of 2 file(s)" in out
+    assert dashboard.read_bytes() == OLD_DASHBOARD.encode()
+    assert hub.read_bytes() == OLD_HUB.encode()
+
+
+def test_second_run_is_idempotent_and_new_files_are_up_to_date(run, vault: Path, settings) -> None:
+    ensure_dashboard(settings)
+    _write(vault, "Topics/AI.md", OLD_HUB)
+    _write(vault, "Topics/Data.md", NEW_HUB)
+    first_code, first = run()
+    assert first_code == 0
+    assert f"{DASHBOARD}: up to date" in first and "Topics/Data.md: up to date" in first
+    assert "Topics/AI.md: upgraded" in first
+    snapshot = {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()}
+    code, out = run()
+    assert code == 0
+    assert out.count(": up to date") == 3 and "upgraded 0 of 3 file(s)" in out
+    assert {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()} == snapshot
+
+
+def test_customized_files_are_skipped_untouched(run, vault: Path) -> None:
+    custom_dash = OLD_DASHBOARD.replace(
+        "'type == \"video-article\"'", '\'type == "video-article" && file.hasTag("x")\''
+    )
+    dashboard = _write(vault, DASHBOARD, custom_dash)
+    hub = _write(vault, "Topics/AI.md", OLD_HUB.replace("video-article", "video-article-x"))
+    # A note in Topics/ that is not a hub is not a target at all.
+    other = _write(vault, "Topics/Notes.md", "---\ntype: concept\n---\n" + OLD_TYPE_FILTER)
+    before = (dashboard.read_bytes(), hub.read_bytes(), other.read_bytes())
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: skipped (customized)" in out
+    assert "Topics/AI.md: skipped (customized)" in out
+    assert "Topics/Notes.md" not in out
+    assert (dashboard.read_bytes(), hub.read_bytes(), other.read_bytes()) == before
+
+
+def test_missing_dashboard_is_reported_not_created(run, vault: Path) -> None:
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: missing" in out
+    assert not (vault / DASHBOARD).exists()
+
+
+def test_concurrent_edit_is_a_conflict_and_not_clobbered(
+    run, vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from video_knowledge_mcp.vault.filesystem import FilesystemVault
+
+    hub = _write(vault, "Topics/AI.md", OLD_HUB)
+    original = FilesystemVault.replace_note
+
+    async def raced(self, rel, content, *, expected_sha256, suffixes=(".md",)):
+        hub.write_bytes((OLD_HUB + "edited in Obsidian\n").encode())
+        return await original(
+            self, rel, content, expected_sha256=expected_sha256, suffixes=suffixes
+        )
+
+    monkeypatch.setattr(FilesystemVault, "replace_note", raced)
+    code, out = run()
+    assert code == 1
+    assert "Topics/AI.md: conflict" in out
+    assert hub.read_bytes() == (OLD_HUB + "edited in Obsidian\n").encode()

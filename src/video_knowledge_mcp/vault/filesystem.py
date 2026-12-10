@@ -143,8 +143,8 @@ class FilesystemVault:
         except VideoKnowledgeError:
             return False
 
-    def read_note(self, rel: str) -> Note:
-        absolute = self.paths.resolve(rel)
+    def read_note(self, rel: str, *, suffixes: tuple[str, ...] = (".md",)) -> Note:
+        absolute = self.paths.resolve(rel, suffixes=suffixes)
         if not absolute.is_file():
             raise VideoKnowledgeError(
                 ErrorCode.NOTE_NOT_FOUND,
@@ -253,9 +253,16 @@ class FilesystemVault:
                     temp.unlink()
         return self.paths.relative(absolute)
 
-    async def replace_note(self, rel: str, content: str, *, expected_sha256: str) -> str:
+    async def replace_note(
+        self,
+        rel: str,
+        content: str,
+        *,
+        expected_sha256: str,
+        suffixes: tuple[str, ...] = (".md",),
+    ) -> str:
         """Atomically replace a note only if it still has ``expected_sha256``."""
-        absolute = self.paths.resolve(rel, for_write=True)
+        absolute = self.paths.resolve(rel, for_write=True, suffixes=suffixes)
         async with self.lock(rel):
             if not absolute.is_file():
                 raise VideoKnowledgeError(

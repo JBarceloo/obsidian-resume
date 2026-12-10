@@ -4,6 +4,7 @@
 ``video-knowledge-mcp doctor``     check dependencies, configuration and providers
 ``video-knowledge-mcp init-vault`` create the configured folders and the Base dashboard
 ``video-knowledge-mcp link-topics`` link the topics of existing notes to topic hubs
+``video-knowledge-mcp upgrade-bases`` make the dashboard and topic hubs list web articles
 """
 
 from __future__ import annotations
@@ -39,6 +40,14 @@ def _parser() -> argparse.ArgumentParser:
     link.add_argument(
         "--dry-run", action="store_true", help="Show what would change; write nothing."
     )
+    bases = sub.add_parser(
+        "upgrade-bases",
+        help="Make the existing dashboard and topic hubs list web articles too (one-off). "
+        "Only the generated type filter is rewritten; customized files are skipped.",
+    )
+    bases.add_argument(
+        "--dry-run", action="store_true", help="Show what would change; write nothing."
+    )
     return parser
 
 
@@ -70,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         return init_vault(settings)
     if command == "link-topics":
         return asyncio.run(_link_topics(settings, dry_run=args.dry_run))
+    if command == "upgrade-bases":
+        return asyncio.run(_upgrade_bases(settings, dry_run=args.dry_run))
     return 1
 
 
@@ -94,6 +105,23 @@ async def _link_topics(settings: Settings, *, dry_run: bool) -> int:
     for line in report.warnings:
         print(f"warning: {line}")
     return 1 if report.skipped else 0
+
+
+async def _upgrade_bases(settings: Settings, *, dry_run: bool) -> int:
+    from .container import AppContainer
+    from .knowledge.migrate import upgrade_bases
+
+    app = AppContainer(settings)
+    await app.startup()
+    try:
+        report = await upgrade_bases(app, dry_run=dry_run)
+    finally:
+        await app.shutdown()
+    for path, status in report.results.items():
+        print(f"{path}: {status}")
+    done = len(report.paths("would upgrade" if dry_run else "upgraded"))
+    print(f"{'would upgrade' if dry_run else 'upgraded'} {done} of {len(report.results)} file(s)")
+    return 1 if report.has_problems else 0
 
 
 if __name__ == "__main__":
