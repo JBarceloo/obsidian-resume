@@ -73,6 +73,10 @@ async def test_rejects_redirect_to_foreign_host(settings: Settings, tmp_path: Pa
         ),
         ("ERROR: Unsupported URL: https://x\n", ErrorCode.UNSUPPORTED_CONTENT),
         (
+            "ERROR: No suitable extractor found for URL https://x.com/i/article/2130338032037294080\n",
+            ErrorCode.UNSUPPORTED_CONTENT,
+        ),
+        (
             "ERROR: [youtube] abc: Unable to download API page: timed out\n",
             ErrorCode.EXTRACTION_FAILED,
         ),
@@ -87,6 +91,8 @@ async def test_failure_classification(
         await _extractor(settings, binary).fetch_info(ref)
     assert exc.value.code == code
     assert "Traceback" not in exc.value.message
+    if "/i/article/" in stderr:
+        assert "extract_web_page" in (exc.value.recovery or "")
 
 
 async def test_limits(settings: Settings, tmp_path: Path) -> None:

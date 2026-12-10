@@ -4,7 +4,7 @@ description: "Trigger: YouTube or X video URL, or a web article URL (blog post, 
 license: Apache-2.0
 metadata:
   author: "JBarceloo"
-  version: "1.2"
+  version: "1.3"
 ---
 
 ## Activation Contract
@@ -27,6 +27,7 @@ Use when the user pastes a youtube.com, youtu.be, x.com or twitter.com video URL
 | Situation | Action |
 |---|---|
 | URL is not YouTube/X | Web page: `extract_web_page(url)` instead of steps 1–2 |
+| X post that is an article (`inspect_video` says "an article … not a video") | `extract_web_page(url)` with the same post URL, then as a web page |
 | `inspect_video` or `extract_web_page` reports `existing_article` | Report its path and stop |
 | `extract_web_page` fails (`page_unavailable`, `unsupported_content`…) | Report the code and recovery; stop |
 | Job `failed` | Report stage and error; stop |

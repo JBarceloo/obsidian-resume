@@ -256,6 +256,13 @@ class YtDlpExtractor:
             tail.splitlines()[-1] if tail else "unknown error",
         )
         reason = reason[:300]
+        if "/i/article/" in lowered:
+            return VideoKnowledgeError(
+                ErrorCode.UNSUPPORTED_CONTENT,
+                "This X post is an article (long-form text), not a video.",
+                recovery="Use extract_web_page with the post URL to turn it into an article.",
+                stage=Stage.ACCESS,
+            )
         if "unsupported url" in lowered:
             return VideoKnowledgeError(
                 ErrorCode.UNSUPPORTED_CONTENT,
