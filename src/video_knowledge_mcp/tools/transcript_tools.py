@@ -338,6 +338,13 @@ def register(mcp: MCPServer) -> None:
     async def get_media_metadata(job_id: JobIdArg, ctx: Context) -> MediaMetadataResult:
         record = container(ctx).jobs.get(job_id)
         media = record.media or {}
+        if record.platform == WEB_PLATFORM:
+            return MediaMetadataResult(
+                job_id=job_id,
+                audio_downloaded=False,
+                note=f"This is a web page job: there is no audio; the text was extracted from "
+                f"the page ({record.provider}).",
+            )
         if not media:
             return MediaMetadataResult(
                 job_id=job_id,

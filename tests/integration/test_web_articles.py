@@ -367,3 +367,19 @@ async def test_page_metadata_cannot_inject_active_content(settings: Settings, va
     callout = source.split("> [!info]", 1)[1].split("\n\n", 1)[0]
     assert "```" not in callout
     assert all(line.startswith(">") for line in callout.splitlines()[1:])
+
+
+async def test_media_metadata_of_a_web_job_says_it_has_no_audio(
+    settings: Settings, vault: Path
+) -> None:
+    from mcp.client import Client
+
+    from video_knowledge_mcp.server import build_server
+
+    _seed_web(settings)
+    async with Client(build_server(settings)) as client:
+        result = await client.call_tool("get_media_metadata", {"job_id": "web1"})
+    data = result.structured_content
+    assert data["audio_downloaded"] is False
+    assert "web page" in data["note"] and "defuddle" in data["note"]
+    assert "captions" not in data["note"]
