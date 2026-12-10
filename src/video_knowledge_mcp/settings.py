@@ -140,8 +140,13 @@ class WebSettings(_Section):
     enabled: bool = True
     defuddle_binary: str = "defuddle"
     node_binary: str = "node"
+    # PDFs (links and local files) are read with poppler's tools.
+    pdftotext_binary: str = "pdftotext"
+    pdfinfo_binary: str = "pdfinfo"
 
-    _binaries = field_validator("defuddle_binary", "node_binary", mode="before")(_expand_binary)
+    _binaries = field_validator(
+        "defuddle_binary", "node_binary", "pdftotext_binary", "pdfinfo_binary", mode="before"
+    )(_expand_binary)
     # Many sites block non-browser agents, so the default looks like a desktop browser.
     user_agent: str = _DEFAULT_USER_AGENT
     timeout_seconds: int = Field(default=20, ge=5)
@@ -151,6 +156,8 @@ class WebSettings(_Section):
     max_redirects: int = Field(default=5, ge=0, le=10)
     extract_timeout_seconds: int = Field(default=60, ge=5)
     min_words: int = Field(default=150, ge=0)
+    max_pdf_mb: int = Field(default=50, ge=1, le=500)
+    max_pdf_pages: int = Field(default=500, ge=1)
     # X Articles are read from this public FxTwitter API (X serves them only to its app).
     x_article_api: str = "https://api.fxtwitter.com"
 

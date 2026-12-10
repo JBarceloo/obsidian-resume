@@ -97,6 +97,18 @@ async def collect_checks(settings: Settings) -> list[Check]:
                     "or set [web] defuddle_binary",
                 )
             )
+        pdf_version = await _version(web.pdftotext_binary, "-v")
+        if pdf_version:
+            add(Check("pdftotext", "ok", f"{which(web.pdftotext_binary)} ({pdf_version})"))
+        else:
+            add(
+                Check(
+                    "pdftotext",
+                    "warn",
+                    "PDFs unavailable: install poppler (pdftotext, pdfinfo), "
+                    "or set [web] pdftotext_binary",
+                )
+            )
 
     for label, directory in (
         ("state-dir", settings.storage.state_db.parent),

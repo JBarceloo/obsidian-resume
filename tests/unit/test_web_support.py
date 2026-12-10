@@ -94,3 +94,22 @@ def test_example_config_parses() -> None:
     data = tomllib.loads(text)
     assert data["vault"]["web_sources_dir"] == "Sources/Web"
     Settings.model_validate(data)
+
+
+async def pdftotext_check(settings: Settings):
+    return next(c for c in await collect_checks(settings) if c.name == "pdftotext")
+
+
+async def test_doctor_reports_pdftotext(tmp_path: Path, vault: Path) -> None:
+    binary = make_fake_binary(
+        tmp_path, "pdftotext", "import sys\nsys.stderr.write('pdftotext version 26.11.0\\n')\n"
+    )
+    check = await pdftotext_check(make_settings(vault, pdftotext_binary=str(binary)))
+    assert check.level == "ok"
+    assert "26.11.0" in check.detail
+
+
+async def test_doctor_warns_when_pdftotext_is_missing(tmp_path: Path, vault: Path) -> None:
+    check = await pdftotext_check(make_settings(vault, pdftotext_binary=str(tmp_path / "nope")))
+    assert check.level == "warn"
+    assert "PDFs unavailable" in check.detail and "poppler" in check.detail

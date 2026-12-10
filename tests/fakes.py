@@ -119,3 +119,51 @@ sys.stdout.write({text!r})
 sys.exit({returncode})
 """
     return make_fake_binary(directory, "defuddle", body)
+
+
+def make_pdf(
+    pages: list[list[list[str]]],
+    info: dict[str, str] | None = None,
+) -> bytes:
+    """A minimal text PDF: ``pages`` → paragraphs → lines (Latin-1 text, Helvetica)."""
+
+    def literal(text: str) -> bytes:
+        raw = text.encode("latin-1")
+        return b"(" + raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b")"
+
+    objects: list[bytes] = []
+    page_ids = [4 + 2 * i for i in range(len(pages))]
+    objects.append(b"<</Type/Catalog/Pages 2 0 R>>")
+    kids = b" ".join(b"%d 0 R" % pid for pid in page_ids)
+    objects.append(b"<</Type/Pages/Kids[" + kids + b"]/Count %d>>" % len(pages))
+    objects.append(b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>")
+    for index, paragraphs in enumerate(pages):
+        ops = [b"BT /F1 11 Tf 72 740 Td 14 TL"]
+        for p_index, lines in enumerate(paragraphs):
+            if p_index:
+                ops.append(b"0 -24 Td")  # a paragraph gap
+            for line in lines:
+                ops.append(literal(line) + b" Tj T*")
+        ops.append(b"ET")
+        stream = b"\n".join(ops)
+        objects.append(
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents %d 0 R"
+            b"/Resources<</Font<</F1 3 0 R>>>>>>" % (page_ids[index] + 1)
+        )
+        objects.append(b"<</Length %d>>stream\n" % len(stream) + stream + b"\nendstream")
+    trailer_info = b""
+    if info:
+        entries = b"".join(b"/" + k.encode() + literal(v) for k, v in info.items())
+        objects.append(b"<<" + entries + b">>")
+        trailer_info = b"/Info %d 0 R" % len(objects)
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj" % number + body + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    pdf += b"trailer<</Size %d/Root 1 0 R" % (len(objects) + 1) + trailer_info + b">>\n"
+    pdf += b"startxref\n%d\n%%%%EOF\n" % xref
+    return bytes(pdf)
