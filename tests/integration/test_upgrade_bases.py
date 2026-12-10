@@ -220,3 +220,13 @@ def test_nested_type_filter_does_not_count_as_the_generated_one(run, vault: Path
     assert dashboard.read_text(encoding="utf-8") == with_view.replace(
         OLD_TYPE_FILTER, NEW_TYPE_FILTER, 1
     )
+
+
+@pytest.mark.parametrize("old_line", [OLD_TYPE_FILTER, '    - type == "video-article"\n'])
+def test_old_filter_on_two_adjacent_lines_is_customized(run, vault: Path, old_line: str) -> None:
+    doubled = OLD_DASHBOARD.replace(OLD_TYPE_FILTER, old_line + old_line)
+    dashboard = _write(vault, DASHBOARD, doubled)
+    code, out = run()
+    assert code == 0
+    assert f"{DASHBOARD}: skipped (customized)" in out
+    assert dashboard.read_text(encoding="utf-8") == doubled

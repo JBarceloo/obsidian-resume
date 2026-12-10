@@ -147,19 +147,18 @@ async def _upgrade_one(
     newline = "\r\n" if "\r\n" in raw else "\n"
     # Match whole lines only: a filter nested deeper (an inner ``or`` or a view
     # filter) must not count as the top-level generated one.
-    framed = newline + raw
-
-    def line(text: str) -> str:
-        return newline + text.replace("\n", newline)
-
-    if any(line(new) in framed for new in NEW_TYPE_FILTERS):
+    framed = newline + raw + newline
+    if any(newline + new.replace("\n", newline) in framed for new in NEW_TYPE_FILTERS):
         return BASES_UP_TO_DATE
-    found = [old for old in OLD_TYPE_FILTERS if line(old) in framed]
-    if len(found) != 1 or framed.count(line(found[0])) != 1:
+    lines = raw.split(newline)
+    old_lines = {old.removesuffix("\n") for old in OLD_TYPE_FILTERS}
+    hits = [index for index, text in enumerate(lines) if text in old_lines]
+    if len(hits) != 1:
         return BASES_CUSTOMIZED
     if dry_run:
         return BASES_WOULD_UPGRADE
-    updated = framed.replace(line(found[0]), line(NEW_TYPE_FILTER))[len(newline) :]
+    lines[hits[0]] = NEW_TYPE_FILTER.removesuffix("\n").replace("\n", newline)
+    updated = newline.join(lines)
     # replace_note hashes the file as read with universal newlines.
     expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
     try:
