@@ -17,6 +17,7 @@ from video_knowledge_mcp.vault import frontmatter
 from video_knowledge_mcp.web.url import page_id_for
 
 URL = "https://blog.example.com/agentes"
+ZWSP = "\u200b"
 OTHER_URL = "https://otro.example.org/orquestadores"
 BLOCKS = [
     "## Contexto",
@@ -193,12 +194,13 @@ async def test_untrusted_page_markdown_is_neutralized_in_the_source_note(
     finally:
         await app.shutdown()
     _, body = _props(vault, outcome.transcript_path)
-    assert "[[Nota secreta]]" not in body and "\\[\\[Nota secreta\\]\\]" in body
+    assert "[[Nota secreta]]" not in body and f"[{ZWSP}[Nota secreta]]" in body
     assert "![[Otra nota]]" not in body
     assert "%%oculto%%" not in body
     assert "<iframe" not in body and "<script" not in body
     assert "```dataviewjs" not in body and "```text\ndv.paragraph('x')\n```" in body
-    assert "```python\nx = '[[no tocar]]'\n```" in body
+    # Code keeps its look: the zero-width space is invisible.
+    assert f"```python\nx = '[{ZWSP}[no tocar]]'\n```" in body
 
 
 async def test_source_note_is_never_a_relation_target(app: AppContainer) -> None:
@@ -280,3 +282,35 @@ async def test_save_article_tool_and_its_video_alias(settings: Settings, vault: 
         )
         assert not again.is_error, again.content
         assert again.structured_content["status"] == "exists"
+
+
+async def test_active_content_is_neutralized_in_any_container(
+    settings: Settings, vault: Path
+) -> None:
+    blocks = [
+        "- item\n\n    ```dataviewjs\n    dv.list()\n    ```",
+        "1. ```dataviewjs\n   dv.list()\n   ```",
+        "> [!note]\n> ```dataviewjs\n> dv.list()\n> ```",
+        # A backtick in a backtick fence's info string makes it a paragraph, not code.
+        "```python `x`\n[[Colado]] <iframe src=x></iframe> %%c%%\n```",
+        "Templater <%* tp.system.prompt() %> y Dataview `$= dv.pages()` y `= this.file.name`.",
+        "```html\n<script src=x></script> <% inside %>\n```",
+        "texto\r```dataviewjs\rdv.list()\r```",
+    ]
+    _seed_web(settings, "web4", url=OTHER_URL, blocks=blocks)
+    app = AppContainer(settings)
+    await app.startup()
+    try:
+        outcome = await app.articles.save(_draft("web4"))
+    finally:
+        await app.shutdown()
+    _, body = _props(vault, outcome.transcript_path)
+    assert "dataviewjs" not in body
+    assert body.count("```text") == 4
+    assert "[[Colado]]" not in body and "<iframe" not in body and "%%c%%" not in body
+    assert "<%" not in body and f"<{ZWSP}%* tp.system.prompt() %>" in body
+    assert "`$=" not in body and f"`{ZWSP}$= dv.pages()`" in body
+    assert "`= this" not in body
+    # Inside real code the HTML stays readable but inert.
+    assert f"```html\n<{ZWSP}script src=x><{ZWSP}/script> <{ZWSP}% inside %>\n```" in body
+    assert "\r" not in body

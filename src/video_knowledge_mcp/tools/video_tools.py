@@ -95,7 +95,7 @@ def register(mcp: MCPServer) -> None:
         elif existing:
             next_step = (
                 "An article already exists. Show its path to the user; only reprocess with "
-                "start_transcription(force=true) and save_video_article(update_existing=true) "
+                "start_transcription(force=true) and save_article(update_existing=true) "
                 "if the user explicitly asks for an update."
             )
         else:

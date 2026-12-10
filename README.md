@@ -181,7 +181,7 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 | Article | `get_article_guidelines`, `save_article` (`save_video_article` is an alias) |
 | Graph | `search_vault`, `get_note`, `find_related_notes`, `find_duplicate_notes`, `propose_graph_changes`, `apply_graph_changes`, `list_graph_proposals`, `create_concept_note`, `get_related_documents` |
 
-Differences from the spec's tool table: `save_video_article` takes the `job_id` and writes the stored transcript itself (the agent never re-sends it); `propose_graph_changes` takes justified `relations` instead of raw candidate paths; `list_graph_proposals` was added for the review workflow.
+Differences from the spec's tool table: `save_article` takes the `job_id` and writes the stored transcript or page text itself (the agent never re-sends it); `propose_graph_changes` takes justified `relations` instead of raw candidate paths; `list_graph_proposals` was added for the review workflow.
 
 ## Development
 

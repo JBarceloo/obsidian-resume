@@ -136,7 +136,10 @@ _SAFE_FENCE_LANGUAGES = frozenset(
         "zig",
     ]
 )
-_FENCE_LINE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})(.*)$")
+# A fence line inside any container: indentation, quote markers and list markers.
+_ANY_FENCE = re.compile(r"^((?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*)(`{3,}|~{3,})(.*)$")
+_INLINE_QUERY = re.compile(r"`(\s*\$?=)")
+_ZWSP = "\u200b"
 _ACTIVE_HTML = re.compile(
     r"<(?=/?\s*(?:script|iframe|object|embed|style|link|meta|form|input|button|frame|"
     r"frameset|svg|math|base)\b)",
@@ -688,36 +691,37 @@ def _source_id(metadata: SourceMetadata) -> str:
 
 
 def _neutralize_markdown(text: str) -> str:
-    """Untrusted page Markdown keeps its structure but cannot act inside the vault.
+    """Untrusted page Markdown keeps its look but cannot act inside the vault.
 
-    Outside code: no wikilinks, embeds, Obsidian comments or active HTML tags.
-    Code blocks keep their content; a language a plugin could run becomes "text".
+    Every line gets the same treatment, inside code or not, so the result does not
+    depend on guessing code regions the way Obsidian's parser would:
+    - a code fence in any container (list, quote, callout) whose language a plugin
+      could run (e.g. dataviewjs) becomes "text";
+    - a zero-width space breaks wikilinks and embeds (``[[``), ``%%`` comments,
+      Templater tags (``<%``), Dataview inline queries (`` `= `` / `` `$= ``) and
+      active HTML tags. It is invisible, so the text reads the same.
     """
     out: list[str] = []
-    fence: str | None = None
-    for line in text.split("\n"):
-        match = _FENCE_LINE.match(line)
-        if fence is None and match:
-            indent, marks, info = match.groups()
-            words = info.strip().split()
-            if words and words[0].lower() not in _SAFE_FENCE_LANGUAGES:
-                info = "text"
-            out.append(f"{indent}{marks}{info}")
-            fence = marks
-            continue
-        if fence is not None:
-            if (
-                match
-                and match.group(2)[0] == fence[0]
-                and len(match.group(2)) >= len(fence)
-                and not match.group(3).strip()
-            ):
-                fence = None
-            out.append(line)
-            continue
-        line = line.replace("[[", "\\[\\[").replace("]]", "\\]\\]").replace("%%", "\\%\\%")
-        out.append(_ACTIVE_HTML.sub("&lt;", line))
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = _ANY_FENCE.sub(_safe_fence_language, line)
+        line = _INLINE_QUERY.sub(f"`{_ZWSP}\\1", line)
+        for sequence in ("[[", "%%", "<%"):
+            line = line.replace(sequence, f"{sequence[0]}{_ZWSP}{sequence[1]}")
+        out.append(_ACTIVE_HTML.sub(f"<{_ZWSP}", line))
     return "\n".join(out)
+
+
+def _is_fence(marks: str, info: str) -> bool:
+    """CommonMark: a backtick fence cannot have a backtick in its info string."""
+    return not (marks[0] == "`" and "`" in info)
+
+
+def _safe_fence_language(match: re.Match[str]) -> str:
+    prefix, marks, info = match.groups()
+    words = info.strip().split()
+    if not _is_fence(marks, info) or not words or words[0].lower() in _SAFE_FENCE_LANGUAGES:
+        return match.group(0)
+    return f"{prefix}{marks}text"
 
 
 def _as_date(value: str | None) -> date | str | None:
