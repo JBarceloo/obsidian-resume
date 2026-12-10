@@ -111,6 +111,22 @@ class WebFetcher:
             ) from exc
 
     async def _get(self, url: str, accept: str, types: frozenset[str]) -> FetchedPage:
+        deadline = self._settings.fetch_deadline_seconds
+        try:
+            async with asyncio.timeout(deadline):
+                return await self._get_within_deadline(url, accept, types)
+        except TimeoutError as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.TIMEOUT,
+                f"The page took longer than {deadline} s to download.",
+                recovery="Retry later or raise [web] fetch_deadline_seconds.",
+                stage=Stage.ACCESS,
+                retryable=True,
+            ) from exc
+
+    async def _get_within_deadline(
+        self, url: str, accept: str, types: frozenset[str]
+    ) -> FetchedPage:
         current = normalize_hop_url(url)
         requested = current
         timeout = self._settings.timeout_seconds

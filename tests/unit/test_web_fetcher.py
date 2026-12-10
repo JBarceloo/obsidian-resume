@@ -313,3 +313,21 @@ async def test_redirect_to_an_unusable_unicode_host_is_invalid_url() -> None:
 
     error = await fail(fetcher(handler), "https://example.com/")
     assert error.code is ErrorCode.INVALID_URL
+
+
+async def test_a_slow_drip_page_hits_the_total_deadline() -> None:
+    import asyncio
+
+    class SlowBody(httpx2.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(20):
+                await asyncio.sleep(0.2)  # each chunk is well within the read timeout
+                yield b"<p>x</p>"
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers=HTML, stream=SlowBody())
+
+    error = await fail(fetcher(handler, fetch_deadline_seconds=1), "https://example.com/")
+    assert error.code is ErrorCode.TIMEOUT
+    assert "1 s" in error.message
+    assert error.retryable

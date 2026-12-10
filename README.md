@@ -120,7 +120,7 @@ Then set `binary` and `model` under `[providers.whisper_cpp]` and `enabled = tru
 
 Paste the URL of a blog post or news page and the agent calls `extract_web_page`. The server fetches the page itself, extracts the main text with Defuddle (the engine behind Obsidian Web Clipper) and stores it like a transcript. The agent then writes the article with the same guidelines, topics, relations and concept notes as for a video, and saves it with `save_article`.
 
-- Only public `http(s)` pages: no IPs, ports, credentials or local hosts, and every redirect must stay on public addresses (at most 5). Pages over `max_page_mb` (5 MB) or that are not HTML, PDFs included, are refused.
+- Only public `http(s)` pages: no IPs, ports, credentials or local hosts, and every redirect must stay on public addresses (at most 5). Pages over `max_page_mb` (5 MB), that take longer than `fetch_deadline_seconds` (60 s) to download, or that are not HTML, PDFs included, are refused.
 - Pages that need JavaScript to show their text, or a login, give no article text and are refused. YouTube and X video URLs go through the video tools.
 - X Articles (long-form posts): paste the URL of the post (`x.com/<user>/status/<id>`). X shows articles only in its app, so the server reads the text from the public FxTwitter API (`[web] x_article_api`, default `https://api.fxtwitter.com`): the post URL is sent to that third-party service. Links are kept and images are skipped. If the service is down, the post cannot be read.
 - The same page (same URL after redirects, without `utm_*` and similar tracking parameters) is extracted once. Ask the agent to update the article to replace it.

@@ -36,6 +36,7 @@ js_runtimes = ["node"]                 # yt-dlp needs a JS runtime for YouTube
 # defuddle_binary = "defuddle"
 # node_binary = "node"
 # timeout_seconds = 20
+# fetch_deadline_seconds = 60           # whole download, redirects included
 # max_page_mb = 5
 # max_redirects = 5
 # extract_timeout_seconds = 60

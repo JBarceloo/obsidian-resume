@@ -145,6 +145,8 @@ class WebSettings(_Section):
     # Many sites block non-browser agents, so the default looks like a desktop browser.
     user_agent: str = _DEFAULT_USER_AGENT
     timeout_seconds: int = Field(default=20, ge=5)
+    # Whole fetch, redirects and body included: a server sending a byte at a time stops here.
+    fetch_deadline_seconds: int = Field(default=60, ge=1)
     max_page_mb: int = Field(default=5, ge=1, le=50)
     max_redirects: int = Field(default=5, ge=0, le=10)
     extract_timeout_seconds: int = Field(default=60, ge=5)
