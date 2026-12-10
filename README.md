@@ -126,6 +126,10 @@ Paste the URL of a blog post or news page and the agent calls `extract_web_page`
 - The same page (same URL after redirects, without `utm_*` and similar tracking parameters) is extracted once. Ask the agent to update the article to replace it.
 - Settings live under `[web]` in `config.toml` (see `examples/config.example.toml`). `doctor` shows a warning when Defuddle is missing; videos keep working.
 
+## Several URLs at once
+
+Paste up to 10 URLs in one message (videos, web articles and X Articles can be mixed). The agent calls `start_batch`, which starts every video job in the background, extracts every page right away and reports, per URL, the job, an existing article or the error; one failing URL never stops the others. The agent then writes the articles one at a time, so later ones can link to earlier ones.
+
 ## Ask your vault
 
 Ask the agent what your vault says about a subject ("¿qué dice mi vault sobre los agentes de IA?") and it answers only from your notes, citing each one as a wikilink and saying what the vault does not cover. Ask for a synthesis ("haz una síntesis de mis notas sobre finanzas personales") and it saves a note that combines at least two of them.
@@ -187,6 +191,7 @@ Voxtype stays independent: use it only to dictate to the agent. It is not used, 
 |-------|-------|
 | Video | `inspect_video`, `get_video_metadata`, `get_available_transcripts`, `start_transcription`, `get_job_status`, `get_transcript`, `get_transcript_chunk`, `get_media_metadata` |
 | Web | `extract_web_page` (then `get_job_status`, `get_transcript`, `get_transcript_chunk`) |
+| Batch | `start_batch` (up to 10 URLs: starts every job, reports existing articles and errors per URL) |
 | Article | `prepare_article` (guidelines, first page of the text and related notes in one call), `get_article_guidelines`, `save_article` (`save_video_article` is an alias) |
 | Ask | `list_topic_notes`, `save_synthesis_note` |
 | Graph | `search_vault`, `get_note`, `find_related_notes`, `find_duplicate_notes`, `propose_graph_changes`, `apply_graph_changes`, `list_graph_proposals`, `create_concept_note`, `get_related_documents` |

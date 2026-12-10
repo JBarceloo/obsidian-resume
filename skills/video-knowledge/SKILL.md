@@ -26,6 +26,7 @@ Use when the user pastes a youtube.com, youtu.be, x.com or twitter.com video URL
 
 | Situation | Action |
 |---|---|
+| Several URLs in one message | `start_batch(urls)` (max 10), then steps 3–9 for each item with a job and no existing article, one at a time; report existing articles and errors per URL |
 | URL is not YouTube/X | Web page: `extract_web_page(url)` instead of steps 1–2 |
 | X post that is an article (`inspect_video` says "an article … not a video") | `extract_web_page(url)` with the same post URL, then as a web page |
 | `inspect_video` or `extract_web_page` reports `existing_article` | Report its path and stop |
