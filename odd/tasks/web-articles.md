@@ -1,0 +1,50 @@
+# Web articles: turn a blog or news URL into a linked Spanish article
+
+Objective: accept web page URLs next to YouTube/X videos. The server fetches the page, extracts the main text with Defuddle, and the agent writes the Spanish article through the same writing, relations, topics and concepts flow that videos use.
+Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytest` (lint: `uv run ruff check src tests`).
+
+## Specs
+
+- **S1** — "yes, start with web articles", accepting the proposal "Accept any source, not just videos … The job still ends at "text ready", as it does now, so the whole writing and linking half is reused: Web articles and blog posts: use Defuddle". A pasted blog or news URL produces `Articles/<title>.md` in Spanish, with topics, typed relations and concept notes, exactly like a video.
+- **S2** — Engine: "The one with the best result". Measured on 4 real pages (L4): Defuddle. The server runs the Defuddle CLI (`defuddle parse - --json --md`, HTML on stdin) and never lets Defuddle fetch the URL itself. A `<base href>` with the final URL is injected so relative links resolve. Missing Defuddle is a `doctor` WARN (web articles unavailable), never a FAIL.
+- **S3** — Design (parent decision, security): the server fetches the page itself, safely.
+  - Same URL rules as videos: http(s) only; no credentials, explicit ports, IP literals or local hosts.
+  - Every host, including each redirect hop (at most 5), must resolve only to public addresses.
+  - Timeout, maximum page size and HTML-only content type; HTTP errors are reported with a clear code.
+  - YouTube/X URLs are refused as web pages, with a pointer to the video tools.
+- **S4** — Design (parent decision): notes for a web page.
+  - Article `Articles/<title>.md` with `type: web-article`, using the same property names as video articles where they apply (`creator` = author, `published_at`, `source_url`, `source_platform: web`, `source_id`), and no timestamps.
+  - Source note `Sources/Web/<title> - Source.md` with `type: web-source` holding the extracted Markdown verbatim, linked both ways with the article.
+  - Existing video notes, jobs and their formats are unchanged.
+- **S5** — The same page (same URL after redirects and without tracking parameters) is not written twice: an existing article is reported, and it is replaced only with `update_existing`.
+- **S6** — Tools: `extract_web_page(url, force=False)` fetches and extracts in one call and returns `job_id`, page metadata, `writing_profile` and `existing_article`. `get_transcript` / `get_transcript_chunk` read the page text (without timestamps). New generic `save_article(...)`; from the proposal: "Keep `save_video_article` as an alias so clients already set up keep working."
+- **S7** — Design (parent decision): web articles appear in the Video Library dashboard and in topic hubs. New vaults get templates that list both types. Existing dashboards and hubs are upgraded only by an explicit `upgrade-bases` command with `--dry-run`, which rewrites only the generated filter line and skips customized files.
+- **S8** — Search and graph treat `web-source` like `video-transcript` (never a related-note candidate or relation target) and `web-article` like `video-article`.
+- **S9** — Docs: README, bundled skill, server instructions, writing guidelines (web section), config example and `doctor` describe the web workflow and the Defuddle install (`npm install -g defuddle`).
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done, verifier pending | feat(web) commit |
+| T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done, verifier pending | feat(vault) commit |
+| T2 | S1, S5, S6 | inline (depends on T1) | pending | |
+| T3 | S4, S5, S8 | inline (depends on T2) | pending | |
+| T5 | S9 | inline | pending | |
+
+## Log
+
+- **L1 (2026-12-10, user, verbatim):** "How would you improve the efficiency and changes that could make a huge improvement for this repo such as ways of using it create a new workflow for other articles, etc."
+- **L2 (2026-12-10, user, verbatim):** "yes, start with web articles"
+- **L3 (2026-12-10, user, verbatim, on the extraction engine):** "The one with the best result"
+- **L4 (evidence, engine comparison):** trafilatura 2.4.0 against Defuddle 0.19.13 on four pages (Anthropic engineering, Simon Willison, martinfowler.com, Real Python).
+  - Defuddle produced valid Markdown tables (`| --- |` row) and kept blank lines in code. trafilatura dropped the table separator row, so Obsidian shows those tables as plain text, and it removed blank lines inside code.
+  - Boilerplate: trafilatura leaked a "recent posts" list (Willison), Defuddle leaked "Remove ads" and related posts (Real Python). Anthropic was a tie.
+  - Result: Defuddle better on 2, trafilatura on 1, one tie. Defuddle chosen.
+  - Defuddle on a local file leaves relative links unresolved; injecting `<base href>` fixes it (checked).
+- **L5 (design):** jobs reuse the existing tables with `platform="web"` and `video_id=<page id>` (16 hex chars of sha256 of the normalized final URL), so the SQLite schema does not change. The page Markdown is stored as one segment per block. `PIPELINE_VERSION` is not bumped.
+- **L6 (evidence, T1 + T4):**
+  - T1 (writer): `web/url.py`, `web/fetcher.py`, `web/extractor.py`; shared URL validation `validate_public_url` extracted from `parse_video_url`; `run_command(input=...)`; `WebSettings`, `WebMetadata`, `PAGE_UNAVAILABLE`, doctor WARN; `httpx2` declared. Differential check of `parse_video_url` on 27 URLs: byte-identical before and after. Real Defuddle 0.19.13 checked on stdin with `<base>`.
+  - T4 (writer): new dashboard and hub templates accept both types; `upgrade-bases [--dry-run]` in `knowledge/migrate.py`; `read_note` / `replace_note` take an optional `suffixes` (default `.md`, existing callers unchanged) so the `.base` dashboard reuses the hash-guarded write.
+  - Both writers wrote some tests after the code, so RED was not observed for those parts.
+  - Seam check: `uv run pytest`: 311 passed; ruff check and format: clean.

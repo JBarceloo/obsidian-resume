@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Iterable
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..models import VideoRef
@@ -25,13 +25,15 @@ _X_HOSTS = ("x.com", "twitter.com")
 _YOUTUBE_PATH_PREFIXES = ("shorts", "live", "embed", "v", "e")
 
 
-def _reject(message: str, code: ErrorCode = ErrorCode.INVALID_URL) -> VideoKnowledgeError:
-    return VideoKnowledgeError(
-        code,
-        message,
-        recovery="Paste a public YouTube (youtube.com, youtu.be) or X (x.com/…/status/…) URL.",
-        stage=Stage.INPUT,
-    )
+_VIDEO_RECOVERY = "Paste a public YouTube (youtube.com, youtu.be) or X (x.com/…/status/…) URL."
+
+
+def _reject(
+    message: str,
+    code: ErrorCode = ErrorCode.INVALID_URL,
+    recovery: str = _VIDEO_RECOVERY,
+) -> VideoKnowledgeError:
+    return VideoKnowledgeError(code, message, recovery=recovery, stage=Stage.INPUT)
 
 
 def _host_matches(host: str, domain: str) -> bool:
@@ -47,46 +49,56 @@ def is_allowed_host(host: str, allowed_domains: Iterable[str]) -> bool:
     return any(_host_matches(host, normalize_host(domain)) for domain in allowed_domains)
 
 
-def parse_video_url(raw_url: str, allowed_domains: Iterable[str]) -> VideoRef:
-    """Validate ``raw_url`` and return a canonical :class:`VideoRef`."""
-    allowed = [normalize_host(d) for d in allowed_domains]
+def validate_public_url(raw_url: str, recovery: str = _VIDEO_RECOVERY) -> tuple[SplitResult, str]:
+    """Shared URL rules for every source type; returns the parts and the normalized host.
+
+    Rejects empty/oversized input, whitespace, non-http(s) schemes, backslashes,
+    credentials, explicit ports, IP literals and local hosts. No network access.
+    """
     url = (raw_url or "").strip().strip("<>")
     if not url:
-        raise _reject("The URL is empty.")
+        raise _reject("The URL is empty.", recovery=recovery)
     if len(url) > _MAX_URL_LENGTH:
-        raise _reject("The URL is too long.")
+        raise _reject("The URL is too long.", recovery=recovery)
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in url):
-        raise _reject("The URL contains whitespace or control characters.")
+        raise _reject("The URL contains whitespace or control characters.", recovery=recovery)
 
     try:
         parts = urlsplit(url)
     except ValueError as exc:
-        raise _reject("The URL could not be parsed.") from exc
+        raise _reject("The URL could not be parsed.", recovery=recovery) from exc
 
     if parts.scheme.lower() not in {"http", "https"}:
-        raise _reject("Only http(s) URLs are accepted.")
+        raise _reject("Only http(s) URLs are accepted.", recovery=recovery)
     if "\\" in parts.netloc:
-        raise _reject("Backslashes are not allowed in the host.")
+        raise _reject("Backslashes are not allowed in the host.", recovery=recovery)
     if parts.username is not None or parts.password is not None or "@" in parts.netloc:
-        raise _reject("URLs with embedded credentials are not accepted.")
+        raise _reject("URLs with embedded credentials are not accepted.", recovery=recovery)
     try:
         port = parts.port
     except ValueError as exc:
-        raise _reject("The URL has an invalid port.") from exc
+        raise _reject("The URL has an invalid port.", recovery=recovery) from exc
     if port is not None:
-        raise _reject("URLs with explicit ports are not accepted.")
+        raise _reject("URLs with explicit ports are not accepted.", recovery=recovery)
 
     host = normalize_host(parts.hostname or "")
     if not host:
-        raise _reject("The URL has no host.")
+        raise _reject("The URL has no host.", recovery=recovery)
     try:
         ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         pass
     else:
-        raise _reject("IP addresses are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED)
+        raise _reject("IP addresses are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED, recovery)
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
-        raise _reject("Local hosts are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED)
+        raise _reject("Local hosts are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED, recovery)
+    return parts, host
+
+
+def parse_video_url(raw_url: str, allowed_domains: Iterable[str]) -> VideoRef:
+    """Validate ``raw_url`` and return a canonical :class:`VideoRef`."""
+    allowed = [normalize_host(d) for d in allowed_domains]
+    parts, host = validate_public_url(raw_url)
     if not any(_host_matches(host, domain) for domain in allowed):
         raise _reject(
             f"The domain '{host}' is not in the allowed list.", ErrorCode.DOMAIN_NOT_ALLOWED

@@ -7,9 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Platform = Literal["youtube", "x"]
+Platform = Literal["youtube", "x", "web"]
 CaptionKind = Literal["manual", "auto"]
-TranscriptionMethod = Literal["captions", "provider", "local"]
+TranscriptionMethod = Literal["captions", "provider", "local", "extraction"]
 
 
 class StrictModel(BaseModel):
@@ -26,6 +26,27 @@ class VideoRef(StrictModel):
     @property
     def source_key(self) -> str:
         return f"{self.platform}:{self.video_id}"
+
+
+class WebMetadata(StrictModel):
+    """A validated, fetched web page."""
+
+    platform: Literal["web"] = "web"
+    page_id: str
+    canonical_url: str = Field(description="Normalized final URL after redirects.")
+    requested_url: str = Field(description="Normalized URL as given.")
+    title: str
+    site_name: str | None = None
+    author: str | None = None
+    published_at: str | None = Field(default=None, description="YYYY-MM-DD when known.")
+    language: str | None = None
+    description: str | None = None
+    domain: str
+    word_count: int | None = None
+
+    @property
+    def source_key(self) -> str:
+        return f"web:{self.page_id}"
 
 
 class Chapter(StrictModel):

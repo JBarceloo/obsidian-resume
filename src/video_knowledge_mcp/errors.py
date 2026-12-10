@@ -17,6 +17,7 @@ class ErrorCode(StrEnum):
     DOMAIN_NOT_ALLOWED = "domain_not_allowed"
     UNSUPPORTED_CONTENT = "unsupported_content"
     VIDEO_UNAVAILABLE = "video_unavailable"
+    PAGE_UNAVAILABLE = "page_unavailable"
     EXTRACTION_FAILED = "extraction_failed"
     LIMIT_EXCEEDED = "limit_exceeded"
     NO_CAPTIONS = "no_captions"

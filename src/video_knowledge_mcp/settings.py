@@ -98,6 +98,7 @@ class VaultSettings(_Section):
     topics_dir: str = "Topics"
     default_concept_folder: str = "General"
     dashboards_dir: str = "Dashboards"
+    web_sources_dir: str = "Sources/Web"
     create_concept_notes: bool = True
     # Folders the knowledge graph never reads or writes (relative to the vault).
     excluded_folders: list[str] = Field(default_factory=lambda: [".obsidian", ".trash", ".git"])
@@ -126,6 +127,27 @@ class ExtractorSettings(_Section):
     # RUNTIME[:PATH], e.g. "node" or "deno:/usr/bin/deno".
     js_runtimes: list[str] = Field(default_factory=lambda: ["node"])
     socket_timeout_seconds: int = Field(default=30, ge=5)
+
+
+_DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+class WebSettings(_Section):
+    enabled: bool = True
+    defuddle_binary: str = "defuddle"
+    node_binary: str = "node"
+
+    _binaries = field_validator("defuddle_binary", "node_binary", mode="before")(_expand_binary)
+    # Many sites block non-browser agents, so the default looks like a desktop browser.
+    user_agent: str = _DEFAULT_USER_AGENT
+    timeout_seconds: int = Field(default=20, ge=5)
+    max_page_mb: int = Field(default=5, ge=1, le=50)
+    max_redirects: int = Field(default=5, ge=0, le=10)
+    extract_timeout_seconds: int = Field(default=60, ge=5)
+    min_words: int = Field(default=150, ge=0)
 
 
 class MediaSettings(_Section):
@@ -219,6 +241,7 @@ class Settings(_Section):
     vault: VaultSettings = Field(default_factory=VaultSettings)
     extractor: ExtractorSettings = Field(default_factory=ExtractorSettings)
     media: MediaSettings = Field(default_factory=MediaSettings)
+    web: WebSettings = Field(default_factory=WebSettings)
     transcription: TranscriptionSettings = Field(default_factory=TranscriptionSettings)
     providers: ProvidersSettings = Field(default_factory=ProvidersSettings)
     knowledge: KnowledgeSettings = Field(default_factory=KnowledgeSettings)
