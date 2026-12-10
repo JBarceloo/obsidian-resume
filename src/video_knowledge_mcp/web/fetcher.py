@@ -102,6 +102,8 @@ class WebFetcher:
             async with httpx2.AsyncClient(
                 transport=self._transport,
                 follow_redirects=False,
+                # A proxy resolves names itself, past the public-address check.
+                trust_env=False,
                 timeout=timeout,
                 headers={
                     "User-Agent": self._settings.user_agent,
@@ -121,6 +123,13 @@ class WebFetcher:
                             raise _status_error(response.status_code)
                         html = await self._read_body(response)
                         return FetchedPage(requested, current, html)
+        except httpx2.InvalidURL as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.INVALID_URL,
+                f"The page redirected to an unusable URL ({exc}).",
+                recovery="Open the page in a browser and paste its final URL.",
+                stage=Stage.ACCESS,
+            ) from exc
         except httpx2.TimeoutException as exc:
             raise VideoKnowledgeError(
                 ErrorCode.TIMEOUT,

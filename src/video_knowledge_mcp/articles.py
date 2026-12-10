@@ -139,6 +139,9 @@ _SAFE_FENCE_LANGUAGES = frozenset(
 # A fence line inside any container: indentation, quote markers and list markers.
 _ANY_FENCE = re.compile(r"^((?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*)(`{3,}|~{3,})(.*)$")
 _INLINE_QUERY = re.compile(r"`(\s*\$?=)")
+# The first character of every ``[[``, ``%%`` and ``<%`` pair, runs of three included.
+_ACTIVE_PAIR = re.compile(r"\[(?=\[)|%(?=%)|<(?=%)")
+_LANGUAGE_CODE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*")
 _ZWSP = "\u200b"
 _ACTIVE_HTML = re.compile(
     r"<(?=/?\s*(?:script|iframe|object|embed|style|link|meta|form|input|button|frame|"
@@ -653,7 +656,7 @@ class ArticleService:
             "site_name": metadata.site_name,
             "published_at": _as_date(metadata.published_at),
             "processed_at": date.today(),
-            "language": transcript.language,
+            "language": _language_code(transcript.language),
             "transcription_method": transcript.method,
             "transcription_provider": transcript.provider,
             "blocks": len(transcript.segments),
@@ -664,13 +667,13 @@ class ArticleService:
         page = _safe_url(metadata.canonical_url)
         info = [
             "> [!info] Texto original de la página",
-            f"> Idioma: {transcript.language or 'desconocido'} · Extraído con "
+            f"> Idioma: {_language_code(transcript.language) or 'desconocido'} · Extraído con "
             f"{transcript.provider}" + (f" · [Página original]({page})" if page else ""),
             f"> Texto en el idioma original, sin traducir ni corregir. Artículo: {article_link}",
         ]
         text = _neutralize_markdown("\n\n".join(s.text for s in transcript.segments))
         body = (
-            f"\n# {_neutralize(metadata.title)} — Texto original\n\n"
+            f"\n# {_neutralize_web(metadata.title)} — Texto original\n\n"
             + "\n".join(info)
             + "\n\n"
             + text
@@ -705,8 +708,7 @@ def _neutralize_markdown(text: str) -> str:
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = _ANY_FENCE.sub(_safe_fence_language, line)
         line = _INLINE_QUERY.sub(f"`{_ZWSP}\\1", line)
-        for sequence in ("[[", "%%", "<%"):
-            line = line.replace(sequence, f"{sequence[0]}{_ZWSP}{sequence[1]}")
+        line = _ACTIVE_PAIR.sub(lambda m: m.group() + _ZWSP, line)
         out.append(_ACTIVE_HTML.sub(f"<{_ZWSP}", line))
     return "\n".join(out)
 
@@ -743,6 +745,17 @@ def _tags(values: list[str]) -> list[str]:
         if tag and not tag.isdigit():
             tags.append(tag.lower())
     return list(dict.fromkeys(tags))
+
+
+def _neutralize_web(text: str | None) -> str:
+    """Untrusted page metadata: one line, and nothing a plugin could run."""
+    return _neutralize_markdown(_neutralize(text))
+
+
+def _language_code(value: str | None) -> str | None:
+    """A page's declared language, kept only when it looks like a language tag."""
+    value = (value or "").strip()
+    return value if _LANGUAGE_CODE.fullmatch(value) else None
 
 
 def _neutralize(text: str | None) -> str:
@@ -814,7 +827,7 @@ def _source_section(
 def _web_source_section(
     metadata: WebMetadata, transcript: TranscriptResult, source_link: str
 ) -> str:
-    author = _neutralize(metadata.author).replace("[", "(").replace("]", ")") or "desconocido"
+    author = _neutralize_web(metadata.author).replace("[", "(").replace("]", ")") or "desconocido"
     page = _safe_url(metadata.canonical_url)
     lines = [
         f"- Artículo original: [Leer artículo]({page})"
@@ -823,7 +836,7 @@ def _web_source_section(
         f"- Autor: {author}",
     ]
     if metadata.site_name:
-        lines.append(f"- Sitio: {_neutralize(metadata.site_name)}")
+        lines.append(f"- Sitio: {_neutralize_web(metadata.site_name)}")
     if metadata.published_at:
         lines.append(f"- Publicación: {metadata.published_at}")
     lines.append(f"- Texto extraído: {source_link} ({transcript.provider})")

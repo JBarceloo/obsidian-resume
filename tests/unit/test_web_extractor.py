@@ -182,3 +182,8 @@ def test_split_blocks_shorter_inner_fence_does_not_close_the_outer_one() -> None
 def test_split_blocks_drops_trailing_spaces_but_keeps_indentation() -> None:
     markdown = "text with trailing space \n\n    indented code\n    more  \n"
     assert split_blocks(markdown) == ["text with trailing space", "    indented code\n    more"]
+
+
+def test_split_blocks_backtick_in_info_string_is_not_a_fence() -> None:
+    markdown = "```python `x`\nfirst\n\nsecond\n\nthird"
+    assert split_blocks(markdown) == ["```python `x`\nfirst", "second", "third"]

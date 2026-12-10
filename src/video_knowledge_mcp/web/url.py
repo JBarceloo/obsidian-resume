@@ -6,6 +6,8 @@ import hashlib
 from collections.abc import Iterable
 from urllib.parse import parse_qsl, urlencode, urlunsplit
 
+import httpx2
+
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..video.url_parser import is_allowed_host, validate_public_url
 
@@ -35,6 +37,19 @@ def _is_tracking(name: str) -> bool:
 def _normalize(raw_url: str) -> tuple[str, str]:
     """Validate with the shared URL rules; return (normalized URL, host)."""
     parts, host = validate_public_url(raw_url, _WEB_RECOVERY)
+    # Check the host in the ASCII form httpx2 will connect to: full-width letters
+    # or an ideographic dot must not slip a video or local host past the rules.
+    try:
+        ascii_host = httpx2.URL(f"http://{host}/").raw_host.decode("ascii").lower()
+    except (httpx2.InvalidURL, UnicodeError) as exc:
+        raise VideoKnowledgeError(
+            ErrorCode.INVALID_URL,
+            "The URL has an invalid host name.",
+            recovery=_WEB_RECOVERY,
+            stage=Stage.INPUT,
+        ) from exc
+    if ascii_host != host:
+        parts, host = validate_public_url(parts._replace(netloc=ascii_host).geturl(), _WEB_RECOVERY)
     pairs = [
         (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _is_tracking(k)
     ]

@@ -285,3 +285,31 @@ async def test_multicast_and_nat64_wrapped_private_addresses_are_refused(address
 async def test_nat64_wrapped_public_address_is_allowed() -> None:
     page = await fetcher(_ok, {"example.com": ["64:ff9b::808:808"]}).fetch("https://example.com/")
     assert page.html == "<p>ok</p>"
+
+
+async def test_proxy_environment_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A proxy resolves names itself, past the public-address check; httpx2 only
+    # reads proxy variables when no transport is injected, so check the client.
+    created: list[dict] = []
+    real_client = httpx2.AsyncClient
+
+    def spy(**kwargs):
+        created.append(kwargs)
+        return real_client(**kwargs)
+
+    monkeypatch.setattr(httpx2, "AsyncClient", spy)
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers=HTML, content=b"<p>ok</p>")
+
+    await fetcher(handler).fetch("https://example.com/")
+    assert created and created[0].get("trust_env") is False
+
+
+async def test_redirect_to_an_unusable_unicode_host_is_invalid_url() -> None:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        # Servers send raw UTF-8 bytes; httpx2 decodes header bytes as Latin-1.
+        return httpx2.Response(302, headers={"location": "http://ｌｏｃａｌｈｏｓｔ/".encode()})
+
+    error = await fail(fetcher(handler), "https://example.com/")
+    assert error.code is ErrorCode.INVALID_URL

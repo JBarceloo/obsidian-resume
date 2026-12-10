@@ -18,7 +18,7 @@ from ..settings import WebSettings
 _HEAD_OPEN = re.compile(r"<head(?:\s[^>]*)?>", re.IGNORECASE)
 _BASE_TAG = re.compile(r"<base[\s>/]", re.IGNORECASE)
 _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,8 @@ def split_blocks(markdown: str) -> list[str]:
     for line in markdown.splitlines():
         match = _FENCE.match(line)
         if fence is None:
-            if match:
+            # A backtick in a backtick fence's info string makes it a paragraph.
+            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
                 fence = match.group(1)
                 current.append(line)
             elif line.strip():

@@ -38,20 +38,30 @@ BODY = (
 
 
 def _seed_web(
-    settings: Settings, job_id: str = "web1", *, url: str = URL, blocks: list[str] | None = None
+    settings: Settings,
+    job_id: str = "web1",
+    *,
+    url: str = URL,
+    blocks: list[str] | None = None,
+    language: str = "en",
+    **meta: str,
 ) -> str:
     page_id = page_id_for(url)
+    fields = {
+        "title": "How to work with coding agents",
+        "site_name": "Blog de Ana",
+        "author": "Ana Pérez",
+        **meta,
+    }
     metadata = WebMetadata(
         page_id=page_id,
         canonical_url=url,
         requested_url=url,
-        title="How to work with coding agents",
-        site_name="Blog de Ana",
-        author="Ana Pérez",
         published_at="2026-11-30",
-        language="en",
+        language=language,
         domain=url.split("/")[2],
         word_count=320,
+        **fields,
     )
     segments = [TranscriptSegment(start=0, text=b) for b in (blocks or BLOCKS)]
     repo = Repository(settings.storage.state_db)
@@ -78,7 +88,7 @@ def _seed_web(
         page_id,
         TranscriptResult(
             segments=segments,
-            language="en",
+            language=language,
             method="extraction",
             provider="defuddle",
             source_format="markdown",
@@ -314,3 +324,46 @@ async def test_active_content_is_neutralized_in_any_container(
     # Inside real code the HTML stays readable but inert.
     assert f"```html\n<{ZWSP}script src=x><{ZWSP}/script> <{ZWSP}% inside %>\n```" in body
     assert "\r" not in body
+
+
+async def test_runs_of_three_still_break_every_pair(settings: Settings, vault: Path) -> None:
+    blocks = ["Texto [[[Secreta]]] y ![[[Embebida]]] y %%%oculto%%% y <<%% x %>."]
+    _seed_web(settings, "web5", url=OTHER_URL, blocks=blocks)
+    app = AppContainer(settings)
+    await app.startup()
+    try:
+        outcome = await app.articles.save(_draft("web5"))
+    finally:
+        await app.shutdown()
+    _, body = _props(vault, outcome.transcript_path)
+    page_line = next(line for line in body.splitlines() if line.startswith("Texto "))
+    for pair in ("[[", "%%", "<%"):
+        assert pair not in page_line
+    assert f"[{ZWSP}[{ZWSP}[Secreta]]]" in body
+
+
+async def test_page_metadata_cannot_inject_active_content(settings: Settings, vault: Path) -> None:
+    _seed_web(
+        settings,
+        "web6",
+        url=OTHER_URL,
+        language="en\n```dataviewjs\ndv.paragraph(1)\n```",
+        title="Título <% tp.system.prompt() %> <iframe src=x></iframe>",
+        author="Ana `$= dv.pages()` <script>",
+        site_name="Sitio <% x %> <iframe src=y>",
+    )
+    app = AppContainer(settings)
+    await app.startup()
+    try:
+        outcome = await app.articles.save(_draft("web6"))
+    finally:
+        await app.shutdown()
+    _, source = _props(vault, outcome.transcript_path)
+    _, article = _props(vault, outcome.article_path)
+    for body in (source, article):
+        assert "dataviewjs" not in body
+        assert "<%" not in body and "`$=" not in body
+        assert "<iframe" not in body and "<script" not in body
+    callout = source.split("> [!info]", 1)[1].split("\n\n", 1)[0]
+    assert "```" not in callout
+    assert all(line.startswith(">") for line in callout.splitlines()[1:])

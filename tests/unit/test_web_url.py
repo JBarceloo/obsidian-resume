@@ -65,3 +65,22 @@ def test_page_id_is_first_16_hex_of_sha256() -> None:
     url = "https://example.com/a"
     assert page_id_for(url) == hashlib.sha256(url.encode()).hexdigest()[:16]
     assert len(page_id_for(url)) == 16
+
+
+@pytest.mark.parametrize(
+    ("url", "code"),
+    [
+        ("https://youtube。com/watch?v=dQw4w9WgXcQ", ErrorCode.UNSUPPORTED_CONTENT),
+        ("https://ｙｏｕｔｕｂｅ.com/watch?v=dQw4w9WgXcQ", ErrorCode.INVALID_URL),
+        ("http://ｌｏｃａｌｈｏｓｔ/", ErrorCode.INVALID_URL),
+        ("http://localhost。/", ErrorCode.DOMAIN_NOT_ALLOWED),
+    ],
+)
+def test_unicode_hosts_are_checked_in_the_form_that_is_fetched(url: str, code: ErrorCode) -> None:
+    with pytest.raises(VideoKnowledgeError) as info:
+        normalize_web_url(url, VIDEO)
+    assert info.value.code is code
+
+
+def test_internationalized_host_is_stored_in_its_ascii_form() -> None:
+    assert normalize_web_url("https://Exámple.com/a", VIDEO) == "https://xn--exmple-qta.com/a"
