@@ -32,7 +32,10 @@ class RelationSummary(BaseModel):
 class SaveArticleResult(BaseModel):
     status: Literal["created", "exists", "updated", "revision_created"]
     article_path: str = Field(description="Vault-relative path of the article.")
-    transcript_path: str = Field(description="Vault-relative path of the transcript.")
+    transcript_path: str = Field(
+        description="Vault-relative path of the source note: the transcript of a video or the "
+        "extracted text of a web page."
+    )
     article_link: str
     linked_relations: list[RelationSummary] = Field(default_factory=list)
     pending_relations: list[RelationSummary] = Field(
@@ -54,6 +57,11 @@ class SaveArticleResult(BaseModel):
     next_step: str
 
 
+_SAVE_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True
+)
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(
         name="get_article_guidelines",
@@ -69,21 +77,20 @@ def register(mcp: MCPServer) -> None:
         return GuidelinesResult(guidelines=article_guidelines())
 
     @mcp.tool(
-        name="save_video_article",
+        name="save_article",
         description=(
-            "Save the article you wrote plus the stored transcript (verbatim, taken from the "
-            "job, never from you) into the vault, linked to each other. Validates relations "
-            "against existing notes. Idempotent: if an article for the video exists, nothing is "
-            "written unless update_existing=true; hand-edited articles are never overwritten "
-            "(a revision note is created instead). Returns vault-relative paths."
+            "Save the article you wrote plus the stored source text into the vault, linked to "
+            "each other: the transcript of a video job or the extracted text of a web page job "
+            "(verbatim, taken from the job, never from you). Validates relations against "
+            "existing notes. Idempotent: if an article for the video or page exists, nothing "
+            "is written unless update_existing=true; hand-edited articles are never "
+            "overwritten (a revision note is created instead). Returns vault-relative paths."
         ),
-        annotations=ToolAnnotations(
-            read_only_hint=False, destructive_hint=False, idempotent_hint=True
-        ),
+        annotations=_SAVE_ANNOTATIONS,
         structured_output=True,
     )
     @tool_errors
-    async def save_video_article(
+    async def save_article(
         job_id: Annotated[str, Field(max_length=64, description="Job whose transcript is ready.")],
         title: Annotated[
             str,
@@ -147,8 +154,8 @@ def register(mcp: MCPServer) -> None:
         article_type: Annotated[
             ArticleType | None,
             Field(
-                description="Kind of video, chosen before writing; it selects the article "
-                "template (see get_article_guidelines)."
+                description="Kind of video or article, chosen before writing; it selects the "
+                "article template (see get_article_guidelines)."
             ),
         ] = None,
     ) -> SaveArticleResult:
@@ -202,3 +209,12 @@ def register(mcp: MCPServer) -> None:
             warnings=outcome.warnings,
             next_step=next_step,
         )
+
+    # Kept for clients configured before web pages existed; same behavior.
+    mcp.tool(
+        name="save_video_article",
+        description="Alias of save_article, kept for existing clients. Same arguments and "
+        "behavior: saves the article for a video or web page job.",
+        annotations=_SAVE_ANNOTATIONS,
+        structured_output=True,
+    )(save_article)

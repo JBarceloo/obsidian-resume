@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 Platform = Literal["youtube", "x", "web"]
 CaptionKind = Literal["manual", "auto"]
 TranscriptionMethod = Literal["captions", "provider", "local", "extraction"]
+# Note types written by the server, per source kind.
+ARTICLE_NOTE_TYPES = frozenset({"video-article", "web-article"})
+SOURCE_NOTE_TYPES = frozenset({"video-transcript", "web-source"})
 
 
 class StrictModel(BaseModel):

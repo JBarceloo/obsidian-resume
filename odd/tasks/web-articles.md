@@ -14,7 +14,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - YouTube/X URLs are refused as web pages, with a pointer to the video tools.
 - **S4** — Design (parent decision): notes for a web page.
   - Article `Articles/<title>.md` with `type: web-article`, using the same property names as video articles where they apply (`creator` = author, `published_at`, `source_url`, `source_platform: web`, `source_id`), and no timestamps.
-  - Source note `Sources/Web/<title> - Source.md` with `type: web-source` holding the extracted Markdown verbatim, linked both ways with the article.
+  - Source note `Sources/Web/<title> - Source.md` with `type: web-source` holding the extracted Markdown, linked both ways with the article. The page structure is kept; only content that could act inside the vault is neutralized (wikilinks, embeds, `%%` comments and active HTML outside code; a code-fence language outside a safe list, such as `dataviewjs`, becomes `text`). See L9.
   - Existing video notes, jobs and their formats are unchanged.
 - **S5** — The same page (same URL after redirects and without tracking parameters) is not written twice: an existing article is reported, and it is replaced only with `update_existing`.
 - **S6** — Tools: `extract_web_page(url, force=False)` fetches and extracts in one call and returns `job_id`, page metadata, `writing_profile` and `existing_article`. `get_transcript` / `get_transcript_chunk` read the page text (without timestamps). New generic `save_article(...)`; from the proposal: "Keep `save_video_article` as an alias so clients already set up keep working."
@@ -29,7 +29,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 | T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done | 90ca7ff + fix commit |
 | T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15 + fix commit |
 | T2 | S1, S5, S6 | inline (depends on T1; Risk item 3: `_page` and `_next_step` are shared with video jobs) | done (save_article alias moves to T3) | feat(web) extract_web_page commit |
-| T3 | S4, S5, S8 | inline (depends on T2) | pending | |
+| T3 | S4, S5, S6 (save_article alias), S8 | inline (Risk item 3: articles.py, graph and search are shared with videos; item 2: neutralizing untrusted page content) | done | feat(articles) commit |
 | T5 | S9 | inline | pending | |
 
 ## Log
@@ -55,3 +55,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - RED observed for all 9 new tests, then GREEN. Recheck limited to the blocker, with the verifier's own probes: CRLF preserved, invalid-byte hub untouched. `uv run pytest`: 321 passed; ruff clean.
 - **L8 (evidence, T2):** `WebPageService.extract` (web/service.py) fetches, extracts and stores the page synchronously; only a successful extraction creates a job, already `transcript_ready`. `extract_web_page` tool (tools/web_tools.py). `get_transcript` renders web blocks as plain Markdown, and video blocks are unchanged. The `fake_defuddle` test helper moved to tests/fakes.py.
   - RED observed: 6 integration tests in tests/integration/test_web_pages.py, plus 1 unit test (trailing spaces in blocks). GREEN: `uv run pytest`: 328 passed; ruff clean.
+- **L9 (evidence, T3):** `ArticleService` writes `web-article` and `web-source` notes, branching on the job platform; `find_existing`, `track_rewrite`, graph relation targets, review-status edits and search exclusions accept the web types (`ARTICLE_NOTE_TYPES` / `SOURCE_NOTE_TYPES` in models.py). `save_article` is the main save tool; `save_video_article` is registered as an alias of the same function.
+  - Design decision (parent, security): page text is untrusted, so the source note neutralizes content that could act inside the vault. A `dataviewjs` block would run if the Dataview plugin has JavaScript queries enabled.
+  - RED observed: 7 tests in tests/integration/test_web_articles.py. GREEN: `uv run pytest`: 335 passed; ruff clean.
+  - Differential check (base c13e196 against branch, scratch /tmp/tmp.Q3BrKmkZkn): one video job run through get_transcript, get_job_status, save_video_article and a repeat save. Structured outputs and all written files are byte-identical once random ids are normalized.
