@@ -181,3 +181,14 @@ def test_split_blocks_edge_cases() -> None:
     assert split_blocks("```\nunclosed\n\nstill code") == ["```\nunclosed\n\nstill code"]
     # a ~~~ line inside a ``` fence does not close it
     assert split_blocks("```\n~~~\n\nx\n```") == ["```\n~~~\n\nx\n```"]
+
+
+async def test_impossible_published_date_is_none(tmp_path: Path) -> None:
+    binary = fake_defuddle(tmp_path, {"contentMarkdown": BODY, "published": "2024-13-45"})
+    page = await DefuddleExtractor(settings_for(binary)).extract("<p>x</p>", "https://e.com/")
+    assert page.published_at is None
+
+
+def test_split_blocks_shorter_inner_fence_does_not_close_the_outer_one() -> None:
+    markdown = "````\n```\ncode\n\nmore\n```\n````\n\nafter"
+    assert split_blocks(markdown) == ["````\n```\ncode\n\nmore\n```\n````", "after"]

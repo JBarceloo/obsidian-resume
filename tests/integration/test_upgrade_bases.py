@@ -1,5 +1,6 @@
 """``upgrade-bases``: web articles in the generated dashboard and topic hubs."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -151,3 +152,37 @@ def test_concurrent_edit_is_a_conflict_and_not_clobbered(
     assert code == 1
     assert "Topics/AI.md: conflict" in out
     assert hub.read_bytes() == (OLD_HUB + "edited in Obsidian\n").encode()
+
+
+def test_crlf_hub_keeps_its_line_endings(run, vault: Path) -> None:
+    hub = _write(vault, "Topics/Crlf.md", OLD_HUB.replace("\n", "\r\n"))
+    code, out = run()
+    assert code == 0
+    assert "Topics/Crlf.md: upgraded" in out
+    assert hub.read_bytes() == NEW_HUB.replace("\n", "\r\n").encode("utf-8")
+
+
+def test_hub_with_invalid_utf8_is_skipped_untouched(run, vault: Path) -> None:
+    raw = OLD_HUB.encode("utf-8").replace(b"# AI", b"# AI caf\xe9")
+    hub = vault / "Topics" / "Bytes.md"
+    hub.parent.mkdir(parents=True, exist_ok=True)
+    hub.write_bytes(raw)
+    code, out = run()
+    assert code == 0
+    assert "Topics/Bytes.md: skipped (not valid UTF-8)" in out
+    assert hub.read_bytes() == raw
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need admin rights on Windows")
+def test_dashboard_symlinked_outside_the_vault_is_reported_not_raised(
+    run, vault: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.base"
+    outside.write_bytes(OLD_DASHBOARD.encode("utf-8"))
+    link = vault / DASHBOARD
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside)
+    code, out = run()
+    assert code == 1
+    assert f"{DASHBOARD}: error" in out
+    assert outside.read_bytes() == OLD_DASHBOARD.encode("utf-8")

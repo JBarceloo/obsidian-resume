@@ -7,6 +7,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,12 @@ def _text(value: object) -> str | None:
 def _date(value: object) -> str | None:
     text = _text(value)
     match = _DATE.match(text) if text else None
-    return "-".join(match.groups()) if match else None
+    if not match:
+        return None
+    try:
+        return date(*(int(part) for part in match.groups())).isoformat()
+    except ValueError:
+        return None
 
 
 def _failure(message: str, recovery: str) -> VideoKnowledgeError:
@@ -145,7 +151,7 @@ def split_blocks(markdown: str) -> list[str]:
         match = _FENCE.match(line)
         if fence is None:
             if match:
-                fence = match.group(1)[0]
+                fence = match.group(1)
                 current.append(line)
             elif line.strip():
                 current.append(line)
@@ -153,7 +159,13 @@ def split_blocks(markdown: str) -> list[str]:
                 flush()
         else:
             current.append(line)
-            if match and match.group(1)[0] == fence and line.strip().strip(fence) == "":
+            # A closing fence uses the same character, is at least as long and has no info string.
+            closer = match.group(1) if match else ""
+            if (
+                closer[:1] == fence[0]
+                and len(closer) >= len(fence)
+                and line.strip().strip(fence[0]) == ""
+            ):
                 fence = None
     flush()
     return [b for b in blocks if b.strip()]

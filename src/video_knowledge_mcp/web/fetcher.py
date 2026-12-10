@@ -33,6 +33,9 @@ class FetchedPage:
     html: str
 
 
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 async def default_resolver(host: str) -> list[str]:
     infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     return [str(info[4][0]) for info in infos]
@@ -45,7 +48,10 @@ def _is_public(address: str) -> bool:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    return ip.is_global
+    elif isinstance(ip, ipaddress.IPv6Address) and ip in _NAT64:
+        # On a NAT64 network 64:ff9b::a.b.c.d reaches the embedded IPv4 address.
+        ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global and not ip.is_multicast
 
 
 def _access_error(

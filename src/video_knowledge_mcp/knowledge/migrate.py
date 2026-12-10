@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from ..errors import ErrorCode, VideoKnowledgeError
 from ..vault import frontmatter
 from ..vault.dashboard import DASHBOARD_NAME, NEW_TYPE_FILTER, OLD_TYPE_FILTER
+from ..vault.filesystem import sha256_text
 from .topics import TopicResolution
 
 if TYPE_CHECKING:
@@ -85,6 +86,7 @@ BASES_CUSTOMIZED = "skipped (customized)"
 BASES_MISSING = "missing"
 BASES_CONFLICT = "conflict (changed while upgrading, skipped)"
 BASES_ERROR = "error"
+BASES_NOT_UTF8 = "skipped (not valid UTF-8)"
 
 
 async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
@@ -98,39 +100,62 @@ async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
     vault_settings = app.settings.vault
     dashboard = f"{vault_settings.dashboards_dir.rstrip('/')}/{DASHBOARD_NAME}"
     targets: list[tuple[str, tuple[str, ...]]] = []
-    if app.vault.paths.resolve(dashboard, suffixes=(".base",)).is_file():
-        targets.append((dashboard, (".base",)))
+    try:
+        dashboard_exists = app.vault.paths.resolve(dashboard, suffixes=(".base",)).is_file()
+    except VideoKnowledgeError:  # e.g. a symlink that leaves the vault
+        report.results[dashboard] = BASES_ERROR
     else:
-        report.results[dashboard] = BASES_MISSING
+        if dashboard_exists:
+            targets.append((dashboard, (".base",)))
+        else:
+            report.results[dashboard] = BASES_MISSING
     topics_root = vault_settings.topics_dir.rstrip("/") + "/"
     for path in app.vault.iter_note_paths():
         if not path.startswith(topics_root):
             continue
-        note = app.vault.read_note(path)
+        try:
+            note = app.vault.read_note(path)
+        except VideoKnowledgeError:
+            report.results[path] = BASES_ERROR
+            continue
         if note.properties.get("type") == "topic":
             targets.append((path, (".md",)))
     for path, suffixes in targets:
-        report.results[path] = await _upgrade_one(app, path, suffixes, dry_run)
+        try:
+            report.results[path] = await _upgrade_one(app, path, suffixes, dry_run)
+        except VideoKnowledgeError:
+            report.results[path] = BASES_ERROR
     return report
 
 
 async def _upgrade_one(
     app: AppContainer, path: str, suffixes: tuple[str, ...], dry_run: bool
 ) -> str:
-    note = app.vault.read_note(path, suffixes=suffixes)
-    if NEW_TYPE_FILTER in note.text:
+    # Work on the exact bytes: read_note normalizes line endings and replaces
+    # invalid bytes, and writing that back would change more than the filter.
+    raw_bytes = app.vault.paths.resolve(path, suffixes=suffixes).read_bytes()
+    try:
+        raw = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return BASES_NOT_UTF8
+    newline = "\r\n" if "\r\n" in raw else "\n"
+    old_filter = OLD_TYPE_FILTER.replace("\n", newline)
+    new_filter = NEW_TYPE_FILTER.replace("\n", newline)
+    if new_filter in raw:
         return BASES_UP_TO_DATE
-    if note.text.count(OLD_TYPE_FILTER) != 1:
+    if raw.count(old_filter) != 1:
         return BASES_CUSTOMIZED
     if dry_run:
         return BASES_WOULD_UPGRADE
-    updated = note.text.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER)
+    updated = raw.replace(old_filter, new_filter)
+    # replace_note hashes the file as read with universal newlines.
+    expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
     try:
-        await app.vault.replace_note(path, updated, expected_sha256=note.sha256, suffixes=suffixes)
+        await app.vault.replace_note(path, updated, expected_sha256=expected, suffixes=suffixes)
     except VideoKnowledgeError as exc:
         return BASES_CONFLICT if exc.code == ErrorCode.CONFLICT else BASES_ERROR
     if suffixes == (".md",):
-        app.graph.notify_changed(path, note.sha256, updated)
+        app.graph.notify_changed(path, expected, updated)
     return BASES_UPGRADED
 
 

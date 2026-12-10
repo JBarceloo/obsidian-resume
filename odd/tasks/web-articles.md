@@ -6,7 +6,7 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 ## Specs
 
 - **S1** — "yes, start with web articles", accepting the proposal "Accept any source, not just videos … The job still ends at "text ready", as it does now, so the whole writing and linking half is reused: Web articles and blog posts: use Defuddle". A pasted blog or news URL produces `Articles/<title>.md` in Spanish, with topics, typed relations and concept notes, exactly like a video.
-- **S2** — Engine: "The one with the best result". Measured on 4 real pages (L4): Defuddle. The server runs the Defuddle CLI (`defuddle parse - --json --md`, HTML on stdin) and never lets Defuddle fetch the URL itself. A `<base href>` with the final URL is injected so relative links resolve. Missing Defuddle is a `doctor` WARN (web articles unavailable), never a FAIL.
+- **S2** — Engine: "The one with the best result". Measured on 4 real pages (L4): Defuddle. The server runs the Defuddle CLI (`defuddle parse - --json`, HTML on stdin; see L7 for why not `--md`) and never lets Defuddle fetch the URL itself. A `<base href>` with the final URL is injected so relative links resolve. Missing Defuddle is a `doctor` WARN (web articles unavailable), never a FAIL.
 - **S3** — Design (parent decision, security): the server fetches the page itself, safely.
   - Same URL rules as videos: http(s) only; no credentials, explicit ports, IP literals or local hosts.
   - Every host, including each redirect hop (at most 5), must resolve only to public addresses.
@@ -26,8 +26,8 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done, verifier pending | feat(web) commit |
-| T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done, verifier pending | feat(vault) commit |
+| T1 | S2, S3 | delegated writer (Writer trigger a: parallel with T4, disjoint files; Risk item 2: URL/fetch safety; item 5: new declared dependency) | done | 90ca7ff + fix commit |
+| T4 | S7 | delegated writer (Writer trigger a: parallel with T1; Risk item 1: edits existing vault notes) | done | e6dbe15 + fix commit |
 | T2 | S1, S5, S6 | inline (depends on T1) | pending | |
 | T3 | S4, S5, S8 | inline (depends on T2) | pending | |
 | T5 | S9 | inline | pending | |
@@ -48,3 +48,8 @@ Branch: `feat/web-articles`. Delivery: `ask-on-risk`. Test runner: `uv run pytes
   - T4 (writer): new dashboard and hub templates accept both types; `upgrade-bases [--dry-run]` in `knowledge/migrate.py`; `read_note` / `replace_note` take an optional `suffixes` (default `.md`, existing callers unchanged) so the `.base` dashboard reuses the hash-guarded write.
   - Both writers wrote some tests after the code, so RED was not observed for those parts.
   - Seam check: `uv run pytest`: 311 passed; ruff check and format: clean.
+- **L7 (evidence, independent verifier on T1 + T4):** S3 PASS, S2 PARTIAL, S7 FAIL.
+  - S7 blocker: `upgrade-bases` rewrote whole CRLF files as LF and replaced invalid bytes, because `read_note` normalizes text. Fix: work on the exact bytes, keep the file's newline style, skip files that are not valid UTF-8 (`skipped (not valid UTF-8)`), and report a dashboard symlinked outside the vault as `error` instead of a traceback.
+  - S2: the spec said `--json --md`. Checked with Defuddle 0.19.13: `--json` alone fills `contentMarkdown` (80,338 chars on martinfowler.com), while `--json --md` leaves it empty and puts Markdown in `content`. S2 now says `--json`; the code was already right.
+  - Hardening from non-blocking findings: multicast and NAT64-wrapped private addresses refused; impossible `published` dates become none; a shorter inner code fence no longer closes an outer one.
+  - RED observed for all 9 new tests, then GREEN. Recheck limited to the blocker, with the verifier's own probes: CRLF preserved, invalid-byte hub untouched. `uv run pytest`: 321 passed; ruff clean.

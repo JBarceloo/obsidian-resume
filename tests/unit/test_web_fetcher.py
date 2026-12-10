@@ -270,3 +270,18 @@ async def test_video_domain_is_not_refused_on_hops() -> None:
     mapping = {**PUBLIC, "www.youtube.com": ["142.250.0.1"]}
     page = await fetcher(handler, mapping).fetch("https://example.com/")
     assert page.final_url == "https://www.youtube.com/watch?v=x"
+
+
+def _ok(_: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, headers=HTML, content=b"<p>ok</p>")
+
+
+@pytest.mark.parametrize("address", ["224.0.0.1", "ff02::1", "64:ff9b::7f00:1", "64:ff9b::a00:1"])
+async def test_multicast_and_nat64_wrapped_private_addresses_are_refused(address: str) -> None:
+    error = await fail(fetcher(_ok, {"example.com": [address]}), "https://example.com/")
+    assert error.code == ErrorCode.DOMAIN_NOT_ALLOWED
+
+
+async def test_nat64_wrapped_public_address_is_allowed() -> None:
+    page = await fetcher(_ok, {"example.com": ["64:ff9b::808:808"]}).fetch("https://example.com/")
+    assert page.html == "<p>ok</p>"
