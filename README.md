@@ -145,7 +145,7 @@ Ask the agent what your vault says about a subject ("¿qué dice mi vault sobre 
 | Web article | `Articles/Title.md` | Same structure as a video article, without timestamps: `type: web-article`, `creator` is the author, and the source section links the original page |
 | Page source | `Sources/Web/Title - Source.md` | The extracted page Markdown in its original language, linked to the article. Wikilinks, comments, active HTML and code blocks a plugin could run (such as `dataviewjs`) are neutralized |
 | Transcript | `Sources/Transcripts/Title - Transcript.md` | Original language, timestamps, speakers, method and provider, link to the article |
-| Topic hub | `Topics/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles and concepts with inline Bases; never edited afterwards |
+| Topic hub | `Topics/<Topic>.md` | One per section (AI, Software Engineering…), created on first use. Lists its articles, concepts and syntheses with inline Bases; never edited afterwards |
 | Synthesis | `Syntheses/Title.md` | Only when you ask for one: a Spanish text combining at least two notes (agreements, disagreements, open questions), its question, topics and sources |
 | Concept | `Knowledge/<topic>/<Concept>.md` | Only when important, reusable and not a duplicate; sources always recorded; links the topic hub named after its folder |
 | Dashboard | `Dashboards/Video Library.base` | Obsidian Base of video and web articles: all, recent, by platform/type/topic/creator, pending review, with relations, contradictions |
@@ -158,7 +158,7 @@ Three kinds of links connect notes, from loosest to strongest:
 2. **Concept**: articles that link the same concept note are connected through it.
 3. **Relation**: a typed, justified link (`extends`, `compares_with`, `contradicts`…). It is the only direct link between two articles; a shared topic or keyword never creates one.
 
-Dashboards and topic hubs created before web articles existed list only videos. Update them once with `uv run video-knowledge-mcp upgrade-bases --dry-run`, check the report, then run it without `--dry-run`. It replaces only the generated filter, keeps line endings, and skips files you customized (`skipped (customized)`) or that are not valid UTF-8.
+Dashboards and topic hubs created before web articles existed list only videos, and hubs created before syntheses have no Síntesis section. Update them once with `uv run video-knowledge-mcp upgrade-bases --dry-run`, check the report, then run it without `--dry-run`. It replaces only the generated filter, appends the Síntesis section after a hub's generated Conceptos section, keeps line endings, and skips files you customized (`skipped (customized)`) or that are not valid UTF-8.
 
 Notes created before topic hubs existed keep plain topic names. Link them once with `uv run video-knowledge-mcp link-topics --dry-run`, review the list, then run it without `--dry-run`. It edits only the `topics` property of articles and concept notes (hash-guarded) and creates the missing hubs.
 

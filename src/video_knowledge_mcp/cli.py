@@ -5,6 +5,7 @@
 ``video-knowledge-mcp init-vault`` create the configured folders and the Base dashboard
 ``video-knowledge-mcp link-topics`` link the topics of existing notes to topic hubs
 ``video-knowledge-mcp upgrade-bases`` make the dashboard and topic hubs list web articles
+                                      and syntheses
 """
 
 from __future__ import annotations
@@ -42,8 +43,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     bases = sub.add_parser(
         "upgrade-bases",
-        help="Make the existing dashboard and topic hubs list web articles too (one-off). "
-        "Only the generated type filter is rewritten; customized files are skipped.",
+        help="Make the existing dashboard and topic hubs list web articles and syntheses "
+        "(one-off). Only the generated type filter is rewritten and a Síntesis section is "
+        "appended to hubs; customized files are skipped.",
     )
     bases.add_argument(
         "--dry-run", action="store_true", help="Show what would change; write nothing."

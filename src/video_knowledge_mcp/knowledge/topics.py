@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 TOPIC_TYPE = "topic"
 
-_HUB_BODY = """\
+_HUB_HEAD = """\
 # {title}
 
 Sección temática. Las listas se actualizan solas con las notas que enlazan este tema \
@@ -56,6 +56,11 @@ views:
         direction: DESC
 ```
 
+""".replace("@@ARTICLE_TYPE_FILTER@@", NEW_TYPE_FILTER)
+
+# Hubs created before syntheses existed end with this section; ``upgrade-bases``
+# appends SYNTHESES_SECTION after it.
+CONCEPTS_SECTION = """\
 ## Conceptos
 
 ```base
@@ -70,7 +75,31 @@ views:
       - file.name
       - sources
 ```
-""".replace("@@ARTICLE_TYPE_FILTER@@", NEW_TYPE_FILTER)
+"""
+
+SYNTHESES_HEADING = "## Síntesis"
+SYNTHESES_SECTION = """\
+## Síntesis
+
+```base
+filters:
+  and:
+    - 'type == "synthesis"'
+    - 'file.hasLink(this.file)'
+views:
+  - type: table
+    name: Síntesis
+    order:
+      - file.name
+      - source_count
+      - updated_at
+    sort:
+      - property: updated_at
+        direction: DESC
+```
+"""
+
+_HUB_BODY = _HUB_HEAD + CONCEPTS_SECTION + "\n" + SYNTHESES_SECTION
 
 
 @dataclass

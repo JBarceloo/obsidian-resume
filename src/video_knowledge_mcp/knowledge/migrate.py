@@ -10,6 +10,7 @@ no-op.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,7 @@ from ..vault.dashboard import (
     OLD_TYPE_FILTERS,
 )
 from ..vault.filesystem import sha256_text
-from .topics import TopicResolution
+from .topics import CONCEPTS_SECTION, SYNTHESES_HEADING, SYNTHESES_SECTION, TopicResolution
 
 if TYPE_CHECKING:
     from ..container import AppContainer
@@ -95,12 +96,13 @@ BASES_NOT_UTF8 = "skipped (not valid UTF-8)"
 
 
 async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
-    """Make the generated dashboard and topic hubs list web articles too.
+    """Make the generated dashboard and topic hubs list web articles and syntheses.
 
     Only the generated top-level filter line (quoted, or unquoted as Obsidian
-    re-saves it) is replaced; a file that does not contain it exactly once (a
-    customized one) is left untouched. Writes are guarded by the
-    sha256 read just before the edit.
+    re-saves it) is replaced, and a hub that still ends with the generated
+    Conceptos section gets the Síntesis section appended. A file where either
+    part does not match the generated text (a customized one) is left untouched.
+    Writes are guarded by the sha256 read just before the edit.
     """
     report = BasesReport()
     vault_settings = app.settings.vault
@@ -145,19 +147,20 @@ async def _upgrade_one(
     except UnicodeDecodeError:
         return BASES_NOT_UTF8
     newline = "\r\n" if "\r\n" in raw else "\n"
-    # Match whole lines only: a filter nested deeper (an inner ``or`` or a view
-    # filter) must not count as the top-level generated one.
-    framed = newline + raw + newline
-    if any(newline + new.replace("\n", newline) in framed for new in NEW_TYPE_FILTERS):
-        return BASES_UP_TO_DATE
     lines = raw.split(newline)
-    old_lines = {old.removesuffix("\n") for old in OLD_TYPE_FILTERS}
-    hits = [index for index, text in enumerate(lines) if text in old_lines]
-    if len(hits) != 1:
+    changes = [_filter_change(lines, newline)]
+    if suffixes == (".md",):
+        changes.append(_syntheses_change(lines, newline))
+    if any(change == CUSTOMIZED for change in changes):
         return BASES_CUSTOMIZED
+    if not any(changes):
+        return BASES_UP_TO_DATE
     if dry_run:
         return BASES_WOULD_UPGRADE
-    lines[hits[0]] = NEW_TYPE_FILTER.removesuffix("\n").replace("\n", newline)
+    # Last change first: the Síntesis append works on indexes past the filter.
+    for change in reversed(changes):
+        if callable(change):
+            change(lines)
     updated = newline.join(lines)
     # replace_note hashes the file as read with universal newlines.
     expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
@@ -168,6 +171,47 @@ async def _upgrade_one(
     if suffixes == (".md",):
         app.graph.notify_changed(path, expected, updated)
     return BASES_UPGRADED
+
+
+CUSTOMIZED = "customized"
+Change = Callable[[list[str]], None]
+
+
+def _filter_change(lines: list[str], newline: str) -> Change | str | None:
+    """Swap the generated top-level type filter (``None`` when already new)."""
+    # Match whole lines only: a filter nested deeper (an inner ``or`` or a view
+    # filter) must not count as the top-level generated one.
+    framed = newline + newline.join(lines) + newline
+    if any(newline + new.replace("\n", newline) in framed for new in NEW_TYPE_FILTERS):
+        return None
+    old_lines = {old.removesuffix("\n") for old in OLD_TYPE_FILTERS}
+    hits = [index for index, text in enumerate(lines) if text in old_lines]
+    if len(hits) != 1:
+        return CUSTOMIZED
+    new_lines = NEW_TYPE_FILTER.removesuffix("\n").split("\n")
+
+    def apply(target: list[str]) -> None:
+        target[hits[0] : hits[0] + 1] = new_lines
+
+    return apply
+
+
+def _syntheses_change(lines: list[str], newline: str) -> Change | str | None:
+    """Append the Síntesis section to a hub that still ends with the generated Conceptos."""
+    if any(text.strip() == SYNTHESES_HEADING for text in lines):
+        return None
+    while lines and lines[-1] == "":
+        lines = lines[:-1]
+    tail = [*CONCEPTS_SECTION.removesuffix("\n").split("\n")]
+    if lines[-len(tail) :] != tail and lines[-len(tail) :] != [t.replace("'", "") for t in tail]:
+        return CUSTOMIZED
+    keep = len(lines)
+    section = SYNTHESES_SECTION.split("\n")  # ends with "" so the file ends with a newline
+
+    def apply(target: list[str]) -> None:
+        target[keep:] = ["", *section]
+
+    return apply
 
 
 async def _rewrite(

@@ -52,7 +52,8 @@ async def test_new_topic_creates_a_hub_and_the_article_links_it(
     props, body, _ = frontmatter.split(hub)
     assert props["type"] == "topic"
     assert props["title"] == "AI"
-    assert body.count("```base\n") == 2
+    assert body.count("```base\n") == 3
+    assert 'type == "synthesis"' in body
     assert "file.hasLink(this.file)" in body
     assert 'type == "video-article"' in body and 'type == "concept"' in body
 

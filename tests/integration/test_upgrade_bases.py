@@ -1,4 +1,4 @@
-"""``upgrade-bases``: web articles in the generated dashboard and topic hubs."""
+"""``upgrade-bases``: web articles and syntheses in the generated dashboard and topic hubs."""
 
 import sys
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from video_knowledge_mcp import cli
+from video_knowledge_mcp.knowledge.topics import CONCEPTS_SECTION, SYNTHESES_SECTION
 from video_knowledge_mcp.settings import Settings
 from video_knowledge_mcp.vault.dashboard import (
     DASHBOARD_TEMPLATE,
@@ -19,9 +20,11 @@ OLD_DASHBOARD = DASHBOARD_TEMPLATE.replace(NEW_TYPE_FILTER, OLD_TYPE_FILTER)
 OLD_HUB = (
     "---\ntype: topic\ntitle: AI\n---\n# AI\n\n## Artículos\n\n```base\nfilters:\n  and:\n"
     f"{OLD_TYPE_FILTER}    - 'file.hasLink(this.file)'\nviews:\n  - type: table\n"
-    "    name: Artículos\n```\n"
+    "    name: Artículos\n```\n\n" + CONCEPTS_SECTION
 )
-NEW_HUB = OLD_HUB.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER)
+NEW_HUB = OLD_HUB.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER) + "\n" + SYNTHESES_SECTION
+# A hub that already lists web articles but predates syntheses (the real vault).
+FILTER_ONLY_HUB = OLD_HUB.replace(OLD_TYPE_FILTER, NEW_TYPE_FILTER)
 
 
 @pytest.fixture
@@ -49,6 +52,60 @@ def test_templates_accept_both_article_types() -> None:
         assert '"video-article"' in text and '"web-article"' in text
         assert NEW_TYPE_FILTER in text
     assert OLD_TYPE_FILTER not in DASHBOARD_TEMPLATE.replace(NEW_TYPE_FILTER, "")
+
+
+def test_new_hub_lists_syntheses_last() -> None:
+    import yaml
+
+    from video_knowledge_mcp.knowledge.topics import TopicService
+
+    hub = TopicService.render_hub("AI")
+    assert hub.endswith(CONCEPTS_SECTION + "\n" + SYNTHESES_SECTION)
+    block = SYNTHESES_SECTION.split("```base\n", 1)[1].split("```", 1)[0]
+    data = yaml.safe_load(block)
+    assert data["filters"]["and"] == ['type == "synthesis"', "file.hasLink(this.file)"]
+    assert data["views"][0]["name"] == "Síntesis"
+
+
+def test_hub_without_syntheses_gets_only_the_section_appended(run, vault: Path) -> None:
+    hub = _write(vault, "Topics/AI.md", FILTER_ONLY_HUB)
+    code, out = run("--dry-run")
+    assert code == 0 and "Topics/AI.md: would upgrade" in out
+    assert hub.read_bytes() == FILTER_ONLY_HUB.encode()
+    code, out = run()
+    assert code == 0 and "Topics/AI.md: upgraded" in out
+    assert hub.read_bytes() == NEW_HUB.encode()
+    code, out = run()
+    assert "Topics/AI.md: up to date" in out
+    assert hub.read_bytes() == NEW_HUB.encode()
+
+
+def test_hub_with_a_changed_last_section_is_customized_untouched(run, vault: Path) -> None:
+    custom = FILTER_ONLY_HUB + "\n## Mis notas\n\nTexto propio.\n"
+    hub = _write(vault, "Topics/AI.md", custom)
+    # The filter alone would be upgradable, but the file is skipped as a whole.
+    old_custom = _write(vault, "Topics/Old.md", OLD_HUB + "\nTexto propio.\n")
+    code, out = run()
+    assert code == 0
+    assert "Topics/AI.md: skipped (customized)" in out
+    assert "Topics/Old.md: skipped (customized)" in out
+    assert hub.read_bytes() == custom.encode()
+    assert old_custom.read_bytes() == (OLD_HUB + "\nTexto propio.\n").encode()
+
+
+def test_hub_with_its_own_syntheses_heading_is_up_to_date(run, vault: Path) -> None:
+    own = FILTER_ONLY_HUB + "\n## Síntesis\n\n- [[Mi síntesis]]\n"
+    hub = _write(vault, "Topics/AI.md", own)
+    code, out = run()
+    assert code == 0 and "Topics/AI.md: up to date" in out
+    assert hub.read_bytes() == own.encode()
+
+
+def test_hub_without_trailing_newline_gets_the_section(run, vault: Path) -> None:
+    hub = _write(vault, "Topics/AI.md", FILTER_ONLY_HUB.rstrip("\n"))
+    code, out = run()
+    assert code == 0 and "Topics/AI.md: upgraded" in out
+    assert hub.read_bytes() == NEW_HUB.encode()
 
 
 def test_new_dashboard_lists_both_types_and_is_valid_yaml(settings: Settings, vault: Path) -> None:
