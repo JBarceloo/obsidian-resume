@@ -16,7 +16,7 @@ from ..models import SOURCE_NOTE_TYPES
 from ..settings import Settings
 from ..vault import frontmatter
 from ..vault.filesystem import FilesystemVault
-from ..vault.markdown import remove_section
+from ..vault.markdown import extract_wikilinks, remove_section
 from ..vault.paths import safe_filename
 from .index import NoteRecord, VaultIndex
 from .search import SearchEngine
@@ -25,6 +25,7 @@ from .topics import TOPIC_TYPE, TopicService
 SYNTHESIS_TYPE = "synthesis"
 _MIN_CONTENT_CHARS = 300
 _MIN_SOURCES = 2
+_SUMMARY_CHARS = 300
 
 
 @dataclass
@@ -150,8 +151,22 @@ class SynthesisService:
             sources=sources,
             topics=resolution.values,
             created_topics=resolution.created,
-            warnings=resolution.warnings,
+            warnings=resolution.warnings + self._link_warnings(body, sources),
         )
+
+    def _link_warnings(self, body: str, sources: list[str]) -> list[str]:
+        """Wikilinks in the text that are not sources: not checked, or missing."""
+        warnings: list[str] = []
+        for target in dict.fromkeys(extract_wikilinks(body)):
+            record = self._index.resolve_link(target)
+            if record is None:
+                warnings.append(f"[[{target}]] is linked in the text but does not exist.")
+            elif record.path not in sources and record.note_type != TOPIC_TYPE:
+                warnings.append(
+                    f"[[{target}]] is linked in the text but is not a source; read it and add "
+                    "it to source_paths, or remove the link."
+                )
+        return warnings
 
     def _sources(self, targets: list[str]) -> list[str]:
         self._index.refresh()
@@ -242,9 +257,22 @@ def _topic_note(record: NoteRecord) -> TopicNote:
         path=record.path,
         title=record.title,
         type=record.note_type,
-        summary=" ".join(str(summary).split()) if summary else None,
+        summary=" ".join(str(summary).split()) if summary else _first_paragraph(record.body),
         date=str(when) if when else None,
     )
+
+
+def _first_paragraph(body: str) -> str | None:
+    """The first prose paragraph (no heading, list, quote, callout, table or code)."""
+    for paragraph in body.replace("\r\n", "\n").split("\n\n"):
+        text = paragraph.strip()
+        if not text or text[0] in "#>-*|`<" or text[:2].rstrip(".").isdigit():
+            continue
+        flat = " ".join(text.split())
+        if len(flat) > _SUMMARY_CHARS:
+            flat = flat[: _SUMMARY_CHARS - 1].rsplit(" ", 1)[0] + "…"
+        return flat
+    return None
 
 
 def _link_target(value: str) -> str:

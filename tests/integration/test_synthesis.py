@@ -88,7 +88,7 @@ async def test_list_topic_notes_returns_the_notes_of_a_topic(
             assert notes["Articles/Agentes B.md"]["type"] == "web-article"
             assert notes["Articles/Agentes B.md"]["summary"] == "Resumen B."
             assert notes["Articles/Agentes B.md"]["date"] == "2026-11-20"
-            assert notes["Knowledge/Agentes de IA/Harness.md"]["summary"] is None
+            assert notes["Knowledge/Agentes de IA/Harness.md"]["summary"] == "Texto de Harness."
 
 
 async def test_unknown_topic_lists_the_existing_ones(settings: Settings, vault: Path) -> None:
@@ -217,3 +217,49 @@ async def test_a_non_synthesis_note_is_never_replaced(settings: Settings, vault:
         )
         assert _error(result)["code"] == "duplicate_detected"
     assert (vault / "Syntheses/Mi nota.md").read_bytes() == before
+
+
+async def test_concept_notes_get_a_summary_from_their_first_paragraph(
+    settings: Settings, vault: Path
+) -> None:
+    _seed_vault(vault)
+    (vault / "Knowledge/Agentes de IA/Harness.md").write_text(
+        '---\ntype: concept\ntitle: Harness\ntopics: ["[[Agentes de IA]]"]\n---\n'
+        "# Harness\n\n## Definición\n\n> [!note] Nota\n\n- lista\n\n"
+        "Un harness es el entorno que rodea al modelo:\nherramientas, memoria y bucle. "
+        + "Más detalle. " * 40
+        + "\n\nSegundo párrafo.\n",
+        encoding="utf-8",
+    )
+    async with Client(build_server(settings)) as client:
+        result = await client.call_tool("list_topic_notes", {"topic": "Agentes de IA"})
+    notes = {n["path"]: n for n in result.structured_content["notes"]}
+    summary = notes["Knowledge/Agentes de IA/Harness.md"]["summary"]
+    assert summary.startswith("Un harness es el entorno que rodea al modelo: herramientas")
+    assert len(summary) <= 300 and summary.endswith("…")
+    assert "Segundo" not in summary
+    assert notes["Articles/Agentes A.md"]["summary"] == "Resumen A."
+
+
+async def test_links_in_the_text_that_are_not_sources_are_reported(
+    settings: Settings, vault: Path
+) -> None:
+    _seed_vault(vault)
+    content = CONTENT + "\nVer [[Harness]], [[Agentes A|el primero]] y [[Nota fantasma]].\n"
+    async with Client(build_server(settings)) as client:
+        result = await client.call_tool(
+            "save_synthesis_note",
+            {
+                "title": "Síntesis con enlaces",
+                "content": content,
+                "source_paths": ["Agentes A", "Agentes B"],
+                "topics": ["Agentes de IA"],
+                "draft_model": "m",
+            },
+        )
+        assert not result.is_error, result.content
+    warnings = result.structured_content["warnings"]
+    assert any("[[Harness]]" in w and "not a source" in w for w in warnings)
+    assert any("[[Nota fantasma]]" in w and "does not exist" in w for w in warnings)
+    assert not any("Agentes A" in w for w in warnings)
+    assert (vault / "Syntheses/Síntesis con enlaces.md").exists()

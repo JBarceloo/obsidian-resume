@@ -29,6 +29,7 @@ Use when the user asks what their vault says about a subject, asks to compare or
 | No matching topic | `search_vault(query)` (and `find_related_notes` for a longer description) |
 | Fewer than 2 relevant notes for a synthesis | Answer in chat instead and say why no synthesis was saved |
 | `save_synthesis_note` reports `duplicate_detected` | Report the existing path; replace only on request |
+| `save_synthesis_note` warns that a linked note is not a source | Read it and save again with it in `source_paths` (`update_existing=true`), or tell the user |
 | Notes contradict each other | Show both sides with their citations; do not pick one |
 
 ## Execution Steps
