@@ -264,7 +264,7 @@ def register(mcp: MCPServer) -> None:
             existing_topics=app.search.existing_topics(),
             next_step=(
                 "Read the strongest candidates with get_note, then pass justified relations to "
-                "save_video_article. Consider create_concept_note only for important, reusable "
+                "save_article. Consider create_concept_note only for important, reusable "
                 "concepts without a note."
             ),
         )

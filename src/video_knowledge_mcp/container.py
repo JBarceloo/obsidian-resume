@@ -19,6 +19,9 @@ from .transcription.factory import ProviderRegistry, build_registry
 from .vault.filesystem import FilesystemVault
 from .video.extractor import YtDlpExtractor
 from .video.media import MediaProcessor
+from .web.extractor import DefuddleExtractor
+from .web.fetcher import WebFetcher
+from .web.service import WebPageService
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +34,15 @@ class AppContainer:
         self.registry = registry or build_registry(settings, self.extractor, self.media)
         self.repository = Repository(settings.storage.state_db)
         self.jobs = JobManager(settings, self.repository, self.extractor, self.media, self.registry)
+
+    @cached_property
+    def web(self) -> WebPageService:
+        return WebPageService(
+            self.settings,
+            self.repository,
+            WebFetcher(self.settings.web),
+            DefuddleExtractor(self.settings.web),
+        )
 
     @cached_property
     def allowed_domains(self) -> list[str]:

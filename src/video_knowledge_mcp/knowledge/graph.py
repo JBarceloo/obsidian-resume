@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError
 from ..jobs.repository import Repository
+from ..models import ARTICLE_NOTE_TYPES, SOURCE_NOTE_TYPES
 from ..settings import Settings
 from ..vault import frontmatter
 from ..vault.filesystem import FilesystemVault, sha256_text
@@ -112,8 +113,8 @@ class GraphService:
                 problems.append(
                     "ambiguous target, matches: " + ", ".join(m.path for m in matches[:5])
                 )
-            elif matches[0].note_type == "video-transcript":
-                problems.append("relations must point to notes, not transcripts")
+            elif matches[0].note_type in SOURCE_NOTE_TYPES:
+                problems.append("relations must point to notes, not transcripts or page sources")
             elif source_path and matches[0].path == source_path:
                 problems.append("a note cannot be related to itself")
             if problems:
@@ -402,7 +403,7 @@ class GraphService:
         if not self._vault.exists(path):
             return
         note = self._vault.read_note(path)
-        if note.properties.get("type") != "video-article":
+        if note.properties.get("type") not in ARTICLE_NOTE_TYPES:
             return
         current = note.properties.get("review_status")
         if current == value or (value == "reviewed" and current in (None, "none")):

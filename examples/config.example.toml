@@ -18,6 +18,7 @@ knowledge_dir = "Knowledge"             # concept notes, one subfolder per topic
 topics_dir = "Topics"                   # topic hubs
 default_concept_folder = "General"
 dashboards_dir = "Dashboards"
+web_sources_dir = "Sources/Web"         # extracted web page text
 create_concept_notes = true            # false: concept notes are only proposed
 excluded_folders = [".obsidian", ".trash", ".git"]
 
@@ -27,6 +28,18 @@ allowed_domains = ["youtube.com", "youtu.be", "x.com", "twitter.com"]
 cookies_from_browser = "none"          # e.g. "firefox"; only for content you can access
 subtitle_languages = ["es", "en", "und"]
 js_runtimes = ["node"]                 # yt-dlp needs a JS runtime for YouTube
+
+# Web articles: needs the Defuddle CLI (npm install -g defuddle) and Node.js.
+# [web]
+# enabled = true
+# defuddle_binary = "defuddle"
+# node_binary = "node"
+# timeout_seconds = 20
+# max_page_mb = 5
+# max_redirects = 5
+# extract_timeout_seconds = 60
+# min_words = 150                        # fewer words: the page is rejected as not an article
+# user_agent = "Mozilla/5.0 ..."         # defaults to a desktop Chrome string
 
 [transcription]
 strategy = "auto"          # auto | captions | provider | local

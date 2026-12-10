@@ -99,8 +99,12 @@ async def run_command(
     stage: Stage,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
+    input: bytes | None = None,
 ) -> CommandResult:
-    """Run ``argv`` without a shell. Kills the process group on timeout."""
+    """Run ``argv`` without a shell. Kills the process group on timeout.
+
+    ``input`` is fed to the child's stdin; without it stdin is /dev/null.
+    """
     if not argv:
         raise ValueError("empty argv")
     resolved = which(argv[0])
@@ -116,7 +120,7 @@ async def run_command(
     process = await asyncio.create_subprocess_exec(
         resolved,
         *argv[1:],
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.DEVNULL if input is None else asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=str(cwd) if cwd else None,
@@ -125,7 +129,7 @@ async def run_command(
         **spawn_options(),
     )
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        stdout, stderr = await asyncio.wait_for(process.communicate(input), timeout=timeout)
     except TimeoutError as exc:
         _kill(process)
         with contextlib.suppress(Exception):

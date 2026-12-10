@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
+from ..models import SOURCE_NOTE_TYPES
 from .index import NoteRecord, VaultIndex, fold, tokenize
 
 _K1 = 1.4
@@ -18,8 +19,8 @@ _B = 0.75
 _SNIPPET_RADIUS = 110
 # Notes that are never relation candidates: raw transcripts are evidence, not knowledge.
 # Evidence and navigation notes are never "related knowledge"; hubs still count as duplicates.
-_NON_CANDIDATE_TYPES = {"video-transcript", "topic"}
-_NON_DUPLICATE_TYPES = {"video-transcript"}
+_NON_CANDIDATE_TYPES = {*SOURCE_NOTE_TYPES, "topic"}
+_NON_DUPLICATE_TYPES = set(SOURCE_NOTE_TYPES)
 
 
 @dataclass

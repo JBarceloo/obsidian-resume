@@ -81,6 +81,23 @@ async def collect_checks(settings: Settings) -> list[Check]:
         )
     )
 
+    web = settings.web
+    if not web.enabled:
+        add(Check("defuddle", "ok", "web articles are disabled ([web] enabled = false)"))
+    else:
+        version = await _version(web.defuddle_binary, "--version")
+        if version:
+            add(Check("defuddle", "ok", f"{which(web.defuddle_binary)} ({version})"))
+        else:
+            add(
+                Check(
+                    "defuddle",
+                    "warn",
+                    "web articles unavailable: npm install -g defuddle, "
+                    "or set [web] defuddle_binary",
+                )
+            )
+
     for label, directory in (
         ("state-dir", settings.storage.state_db.parent),
         ("temp-dir", settings.storage.temp_dir),
@@ -158,6 +175,7 @@ def init_vault(settings: Settings) -> int:
     for rel in (
         settings.vault.articles_dir,
         settings.vault.transcripts_dir,
+        settings.vault.web_sources_dir,
         f"{settings.vault.knowledge_dir}/{settings.vault.default_concept_folder}",
         settings.vault.topics_dir,
         settings.vault.dashboards_dir,

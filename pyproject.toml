@@ -1,7 +1,7 @@
 [project]
 name = "video-knowledge-mcp"
 version = "0.1.0"
-description = "Local MCP server that turns YouTube and X videos into linked Obsidian articles."
+description = "Local MCP server that turns YouTube and X videos and web articles into linked Obsidian articles."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.14,<3",
     "pyyaml>=6.0.2",
     "google-genai>=3.6.1,<4",
+    "httpx2>=2.17,<3",
 ]
 
 [project.scripts]

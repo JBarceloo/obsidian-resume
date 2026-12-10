@@ -13,8 +13,15 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..errors import VideoKnowledgeError
+from ..errors import ErrorCode, VideoKnowledgeError
 from ..vault import frontmatter
+from ..vault.dashboard import (
+    DASHBOARD_NAME,
+    NEW_TYPE_FILTER,
+    NEW_TYPE_FILTERS,
+    OLD_TYPE_FILTERS,
+)
+from ..vault.filesystem import sha256_text
 from .topics import TopicResolution
 
 if TYPE_CHECKING:
@@ -61,6 +68,106 @@ async def link_topics(app: AppContainer, *, dry_run: bool) -> MigrationReport:
             report.changed.append(record.path)
     report.hubs = list(dict.fromkeys(report.hubs))
     return report
+
+
+@dataclass
+class BasesReport:
+    """Outcome per target: ``path -> status`` (see the ``BASES_*`` constants)."""
+
+    results: dict[str, str] = field(default_factory=dict)
+
+    def paths(self, status: str) -> list[str]:
+        return [p for p, s in self.results.items() if s == status]
+
+    @property
+    def has_problems(self) -> bool:
+        return any(s in (BASES_CONFLICT, BASES_ERROR) for s in self.results.values())
+
+
+BASES_UPGRADED = "upgraded"
+BASES_WOULD_UPGRADE = "would upgrade"
+BASES_UP_TO_DATE = "up to date"
+BASES_CUSTOMIZED = "skipped (customized)"
+BASES_MISSING = "missing"
+BASES_CONFLICT = "conflict (changed while upgrading, skipped)"
+BASES_ERROR = "error"
+BASES_NOT_UTF8 = "skipped (not valid UTF-8)"
+
+
+async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
+    """Make the generated dashboard and topic hubs list web articles too.
+
+    Only the generated top-level filter line (quoted, or unquoted as Obsidian
+    re-saves it) is replaced; a file that does not contain it exactly once (a
+    customized one) is left untouched. Writes are guarded by the
+    sha256 read just before the edit.
+    """
+    report = BasesReport()
+    vault_settings = app.settings.vault
+    dashboard = f"{vault_settings.dashboards_dir.rstrip('/')}/{DASHBOARD_NAME}"
+    targets: list[tuple[str, tuple[str, ...]]] = []
+    try:
+        dashboard_exists = app.vault.paths.resolve(dashboard, suffixes=(".base",)).is_file()
+    except VideoKnowledgeError:  # e.g. a symlink that leaves the vault
+        report.results[dashboard] = BASES_ERROR
+    else:
+        if dashboard_exists:
+            targets.append((dashboard, (".base",)))
+        else:
+            report.results[dashboard] = BASES_MISSING
+    topics_root = vault_settings.topics_dir.rstrip("/") + "/"
+    for path in app.vault.iter_note_paths():
+        if not path.startswith(topics_root):
+            continue
+        try:
+            note = app.vault.read_note(path)
+        except VideoKnowledgeError:
+            report.results[path] = BASES_ERROR
+            continue
+        if note.properties.get("type") == "topic":
+            targets.append((path, (".md",)))
+    for path, suffixes in targets:
+        try:
+            report.results[path] = await _upgrade_one(app, path, suffixes, dry_run)
+        except VideoKnowledgeError:
+            report.results[path] = BASES_ERROR
+    return report
+
+
+async def _upgrade_one(
+    app: AppContainer, path: str, suffixes: tuple[str, ...], dry_run: bool
+) -> str:
+    # Work on the exact bytes: read_note normalizes line endings and replaces
+    # invalid bytes, and writing that back would change more than the filter.
+    raw_bytes = app.vault.paths.resolve(path, suffixes=suffixes).read_bytes()
+    try:
+        raw = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return BASES_NOT_UTF8
+    newline = "\r\n" if "\r\n" in raw else "\n"
+    # Match whole lines only: a filter nested deeper (an inner ``or`` or a view
+    # filter) must not count as the top-level generated one.
+    framed = newline + raw + newline
+    if any(newline + new.replace("\n", newline) in framed for new in NEW_TYPE_FILTERS):
+        return BASES_UP_TO_DATE
+    lines = raw.split(newline)
+    old_lines = {old.removesuffix("\n") for old in OLD_TYPE_FILTERS}
+    hits = [index for index, text in enumerate(lines) if text in old_lines]
+    if len(hits) != 1:
+        return BASES_CUSTOMIZED
+    if dry_run:
+        return BASES_WOULD_UPGRADE
+    lines[hits[0]] = NEW_TYPE_FILTER.removesuffix("\n").replace("\n", newline)
+    updated = newline.join(lines)
+    # replace_note hashes the file as read with universal newlines.
+    expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
+    try:
+        await app.vault.replace_note(path, updated, expected_sha256=expected, suffixes=suffixes)
+    except VideoKnowledgeError as exc:
+        return BASES_CONFLICT if exc.code == ErrorCode.CONFLICT else BASES_ERROR
+    if suffixes == (".md",):
+        app.graph.notify_changed(path, expected, updated)
+    return BASES_UPGRADED
 
 
 async def _rewrite(

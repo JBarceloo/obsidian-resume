@@ -15,11 +15,25 @@ from .paths import VaultPaths
 
 DASHBOARD_NAME = "Video Library.base"
 
-DASHBOARD_TEMPLATE = """\
+# The generated type filter, before and after web articles were added. The
+# ``upgrade-bases`` command swaps exactly OLD_TYPE_FILTER for NEW_TYPE_FILTER.
+OLD_TYPE_FILTER = """\
+    - 'type == "video-article"'
+"""
+NEW_TYPE_FILTER = """\
+    - or:
+        - 'type == "video-article"'
+        - 'type == "web-article"'
+"""
+# Obsidian rewrites a Base it saves and drops the quotes YAML does not need,
+# so each generated filter is also recognized in that unquoted form.
+OLD_TYPE_FILTERS = (OLD_TYPE_FILTER, OLD_TYPE_FILTER.replace("'", ""))
+NEW_TYPE_FILTERS = (NEW_TYPE_FILTER, NEW_TYPE_FILTER.replace("'", ""))
+
+DASHBOARD_TEMPLATE = f"""\
 filters:
   and:
-    - 'type == "video-article"'
-    - 'file.ext == "md"'
+{NEW_TYPE_FILTER}    - 'file.ext == "md"'
 
 properties:
   note.title:

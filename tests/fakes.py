@@ -104,3 +104,18 @@ def read_argv_log(directory: Path) -> list[list[str]]:
         return []
     lines = log.read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines if line.strip()]
+
+
+def fake_defuddle(
+    directory: Path, payload: dict | str, *, returncode: int = 0, stderr: str = ""
+) -> Path:
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    body = f"""
+import sys, json
+open({str(directory / "stdin.html")!r}, "wb").write(sys.stdin.buffer.read())
+open({str(directory / "argv.json")!r}, "w").write(json.dumps(sys.argv[1:]))
+sys.stderr.write({stderr!r})
+sys.stdout.write({text!r})
+sys.exit({returncode})
+"""
+    return make_fake_binary(directory, "defuddle", body)
