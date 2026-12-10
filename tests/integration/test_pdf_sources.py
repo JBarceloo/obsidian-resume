@@ -1,6 +1,7 @@
 """PDF sources: a PDF link (``extract_web_page``) or a local file becomes a ready job."""
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -224,3 +225,22 @@ def _write(path: Path, data: bytes) -> Path:
 def _link(link: Path, target: Path) -> Path:
     link.symlink_to(target)
     return link
+
+
+async def test_a_path_with_a_nul_byte_is_a_validation_error(
+    pdf_settings: Settings, docs: Path
+) -> None:
+    result = await _extract_file(pdf_settings, str(docs / "ok.pdf") + "\x00.pdf")
+    assert _error(result)["code"] == "validation_error"
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs file permissions")
+async def test_an_unreadable_pdf_is_a_validation_error(pdf_settings: Settings, docs: Path) -> None:
+    locked = _write(docs / "bloqueado.pdf", PDF)
+    locked.chmod(0)
+    try:
+        error = _error(await _extract_file(pdf_settings, str(locked)))
+    finally:
+        locked.chmod(0o644)
+    assert error["code"] == "validation_error"
+    assert "cannot be read" in error["message"]

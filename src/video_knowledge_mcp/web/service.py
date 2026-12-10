@@ -120,7 +120,14 @@ class WebPageService:
                 f"'{raw}' is not an absolute path.",
                 "Give the absolute path of the PDF (or one starting with ~).",
             )
-        resolved = expanded.resolve()
+        try:
+            resolved = expanded.resolve()
+        except (OSError, ValueError) as exc:  # NUL byte, symlink loop…
+            raise _path_error(
+                ErrorCode.VALIDATION_ERROR,
+                f"'{raw}' is not a usable path ({exc}).",
+                "Check the path.",
+            ) from exc
         roots = [root.resolve() for root in self._settings.web.pdf_dirs]
         if not any(resolved.is_relative_to(root) for root in roots):
             raise _path_error(
@@ -265,8 +272,15 @@ def _path_error(code: ErrorCode, message: str, recovery: str) -> VideoKnowledgeE
 
 def _read_pdf(path: Path, max_mb: int) -> bytes:
     limit = max_mb * 1024 * 1024
-    with path.open("rb") as handle:
-        data = handle.read(limit + 1)
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(limit + 1)
+    except OSError as exc:
+        raise _path_error(
+            ErrorCode.VALIDATION_ERROR,
+            f"'{path.name}' cannot be read ({exc.strerror or exc}).",
+            "Check the file permissions.",
+        ) from exc
     if len(data) > limit:
         raise VideoKnowledgeError(
             ErrorCode.LIMIT_EXCEEDED,
