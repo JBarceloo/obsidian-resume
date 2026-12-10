@@ -18,11 +18,12 @@ Branch: `feat/vault-synthesis`. Delivery: `ask-on-risk`. Test runner: `uv run py
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S2, S3 | inline (no writer reason: one unit; Risk: none, new notes only) | done | feat(knowledge) synthesis commit |
-| T2 | S4, S5 | inline (passive docs plus agent-facing instructions) | pending | |
+| T1 | S2, S3 | inline (no writer reason: one unit; Risk: none, new notes only) | done | bf06346 |
+| T2 | S4, S5 | inline (passive docs plus agent-facing instructions) | done | docs(vault) skill commit |
 
 ## Log
 
 - **L1 (2026-12-10, user, verbatim):** "Create the implementation for the next feature"
 - **L2 (design):** reuses `VaultIndex`, `TopicService.resolve` and the hash-guarded `replace_note`. Topic hubs get no "Síntesis" section in this feature: syntheses still link their hubs through `topics`, so they appear in the hub's backlinks and in the graph. Listing them inside hubs (with an `upgrade-bases` step for existing hubs) is a follow-up.
 - **L3 (evidence, T1):** `knowledge/synthesis.py` (`SynthesisService`), `tools/synthesis_tools.py` (`list_topic_notes`, `save_synthesis_note`), `[vault] syntheses_dir`, `init` creates the folder. Error codes follow the existing ones: an unknown topic is `note_not_found`, invalid sources or content `validation_error`. RED observed for 6 integration tests in tests/integration/test_synthesis.py, then GREEN. `uv run pytest`: 365 passed; ruff clean.
+- **L4 (evidence, T2 + live check):** skill `skills/vault-knowledge/SKILL.md` (linked into `~/.agents/skills`, `~/.claude/skills` and `~/.gemini/skills`), README "Ask your vault" section, tools table, notes table, limitation, server instructions, config example. Read-only live run on the real vault: `Finanzas personales` lists 4 notes, `Agentes de IA` 21, an unknown topic lists the 4 existing ones. `uv run pytest`: 365 passed; ruff clean. Risk: none (new tools and new notes only; settings and `init` changes are additive).
