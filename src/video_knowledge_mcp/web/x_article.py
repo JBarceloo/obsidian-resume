@@ -16,6 +16,7 @@ from urllib.parse import quote
 _HEADINGS = {"header-one": "#", "header-two": "##", "header-three": "###"}
 _LIST_KINDS = {"unordered-list-item", "ordered-list-item"}
 _LANGUAGE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?")
+_SCREEN_NAME = re.compile(r"^[A-Za-z0-9_]{1,30}$")
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ def parse_article(data: Any) -> XArticle | None:
     status_id = _text(tweet.get("id"))
     canonical = (
         f"https://x.com/{screen}/status/{status_id}"
-        if screen and status_id and screen.isascii() and status_id.isdigit()
+        if screen and status_id and _SCREEN_NAME.fullmatch(screen) and status_id.isdigit()
         else None
     )
     created = _text(article.get("created_at")) or ""
@@ -67,34 +68,44 @@ def article_markdown(content: Any) -> str:
     parts: list[str] = []
     previous: str | None = None
     number = 0
+    code_lines: list[str] = []
+
+    def flush_code() -> None:
+        if code_lines:
+            parts.append("```\n" + "\n".join(code_lines) + "\n```")
+            code_lines.clear()
+
     for block in content.get("blocks") or []:
         if not isinstance(block, dict):
             continue
         kind = block.get("type") or "unstyled"
         raw = block.get("text") if isinstance(block.get("text"), str) else ""
+        if kind == "code-block":
+            code_lines.append(raw)
+            previous = kind
+            continue
+        flush_code()
         if kind == "atomic" or not raw.strip():
             previous = None
             continue
-        if kind == "code-block":
-            line = f"```\n{raw}\n```"
+        text = _with_links(raw, block.get("entityRanges"), entities)
+        if kind in _HEADINGS:
+            line = f"{_HEADINGS[kind]} {' '.join(text.split())}"
+        elif kind == "unordered-list-item":
+            line = f"- {text}"
+        elif kind == "ordered-list-item":
+            number = number + 1 if previous == kind else 1
+            line = f"{number}. {text}"
+        elif kind == "blockquote":
+            line = "> " + text.replace("\n", "\n> ")
         else:
-            text = _with_links(raw, block.get("entityRanges"), entities)
-            if kind in _HEADINGS:
-                line = f"{_HEADINGS[kind]} {' '.join(text.split())}"
-            elif kind == "unordered-list-item":
-                line = f"- {text}"
-            elif kind == "ordered-list-item":
-                number = number + 1 if previous == kind else 1
-                line = f"{number}. {text}"
-            elif kind == "blockquote":
-                line = "> " + text.replace("\n", "\n> ")
-            else:
-                line = text
+            line = text
         if kind in _LIST_KINDS and previous == kind:
             parts[-1] += "\n" + line
         else:
             parts.append(line)
         previous = kind
+    flush_code()
     return "\n\n".join(parts)
 
 
@@ -105,7 +116,7 @@ def _entity_map(raw: Any) -> dict[str, dict[str, Any]]:
         items = ((e.get("key"), e.get("value")) for e in raw if isinstance(e, dict))
     else:
         return {}
-    return {str(key): value for key, value in items if isinstance(value, dict)}
+    return {str(key): value for key, value in items if key is not None and isinstance(value, dict)}
 
 
 def _with_links(text: str, ranges: Any, entities: dict[str, dict[str, Any]]) -> str:
@@ -120,8 +131,16 @@ def _with_links(text: str, ranges: Any, entities: dict[str, dict[str, Any]]) -> 
     for item in ranges if isinstance(ranges, list) else []:
         if not isinstance(item, dict):
             continue
-        entity = entities.get(str(item.get("key")), {})
-        url = (entity.get("data") or {}).get("url") if entity.get("type") == "LINK" else None
+        raw_key = item.get("key")
+        if raw_key is None:
+            continue
+        entity = entities.get(str(raw_key), {})
+        data = entity.get("data")
+        url = (
+            data.get("url")
+            if isinstance(data, dict) and entity.get("type") == "LINK"
+            else None
+        )
         start, length = item.get("offset"), item.get("length")
         if (
             isinstance(url, str)

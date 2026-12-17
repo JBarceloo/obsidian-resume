@@ -33,10 +33,12 @@ class ExtractedPdf:
     pages: int | None
     word_count: int
     blocks: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def text_blocks(text: str) -> list[str]:
     """Paragraphs of ``pdftotext`` output: lines joined, page numbers dropped."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     blocks: list[str] = []
     for page in text.split("\f"):
         for paragraph in re.split(r"\n[ \t]*\n", page):
@@ -147,13 +149,21 @@ class PdfExtractor:
         author = info.get("author")
         published = info.get("published_at")
         pages = info.get("pages")
+        page_count = pages if isinstance(pages, int) else None
+        notes: list[str] = []
+        if page_count is not None and page_count > settings.max_pdf_pages:
+            notes.append(
+                f"PDF truncated to the first {settings.max_pdf_pages} of {page_count} pages "
+                "(raise [web] max_pdf_pages to include more)."
+            )
         return ExtractedPdf(
             title=_title(title if isinstance(title, str) else None, blocks, fallback_title),
             author=author if isinstance(author, str) else None,
             published_at=published if isinstance(published, str) else None,
-            pages=pages if isinstance(pages, int) else None,
+            pages=page_count,
             word_count=words,
             blocks=blocks,
+            notes=notes,
         )
 
     async def _info(self, data: bytes) -> dict[str, str | int]:

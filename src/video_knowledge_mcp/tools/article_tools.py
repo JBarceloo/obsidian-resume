@@ -10,7 +10,7 @@ from ..articles import ArticleDraft, ArticleType
 from ..guidelines import article_guidelines
 from ..knowledge.graph import Proposal
 from ..knowledge.relations import RejectedRelation, RelationInput, ResolvedRelation
-from .common import container, tool_errors
+from .common import container, require_text, tool_errors
 
 ShortText = Annotated[str, Field(min_length=1, max_length=120)]
 
@@ -159,17 +159,21 @@ def register(mcp: MCPServer) -> None:
             ),
         ] = None,
     ) -> SaveArticleResult:
+        title = require_text(title, "title", 3)
+        require_text(article_markdown, "article_markdown", 200)
+        summary = require_text(summary, "summary", 20)
+        draft_model = require_text(draft_model, "draft_model", 1)
         app = container(ctx)
         outcome = await app.articles.save(
             ArticleDraft(
                 job_id=job_id,
-                title=title.strip(),
+                title=title,
                 body=article_markdown,
-                summary=summary.strip(),
+                summary=summary,
                 topics=topics,
                 concepts=concepts,
                 relations=relations,
-                draft_model=draft_model.strip(),
+                draft_model=draft_model,
                 language=language,
                 tags=tags,
                 update_existing=update_existing,

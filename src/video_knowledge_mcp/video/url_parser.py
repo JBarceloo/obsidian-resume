@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 from collections.abc import Iterable
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
@@ -42,6 +43,38 @@ def _host_matches(host: str, domain: str) -> bool:
 
 def normalize_host(host: str) -> str:
     return host.strip().lower().rstrip(".")
+
+
+def _is_ip_literal(host: str) -> bool:
+    """Detect standard IPv4/IPv6 as well as decimal, hex, octal, and short IPv4 forms."""
+    bare = host.strip("[]")
+    try:
+        ipaddress.ip_address(bare)
+        return True
+    except ValueError:
+        pass
+    try:
+        socket.inet_aton(bare)
+        return True
+    except OSError:
+        pass
+    # Pure-Python fallback for octal/hex/decimal/short IPv4 (1..4 numeric labels).
+    parts = bare.split(".")
+    if 1 <= len(parts) <= 4 and all(parts):
+        for part in parts:
+            try:
+                if part.startswith(("0x", "0X")):
+                    int(part, 16)
+                elif part.startswith("0") and len(part) > 1:
+                    int(part, 8)
+                elif part.isdigit():
+                    int(part, 10)
+                else:
+                    return False
+            except ValueError:
+                return False
+        return True
+    return False
 
 
 def is_allowed_host(host: str, allowed_domains: Iterable[str]) -> bool:
@@ -84,11 +117,7 @@ def validate_public_url(raw_url: str, recovery: str = _VIDEO_RECOVERY) -> tuple[
     host = normalize_host(parts.hostname or "")
     if not host:
         raise _reject("The URL has no host.", recovery=recovery)
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        pass
-    else:
+    if _is_ip_literal(host):
         raise _reject("IP addresses are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED, recovery)
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
         raise _reject("Local hosts are not accepted.", ErrorCode.DOMAIN_NOT_ALLOWED, recovery)

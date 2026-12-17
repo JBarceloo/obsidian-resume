@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ..errors import ErrorCode, VideoKnowledgeError
+from ..models import ARTICLE_NOTE_TYPES
 from ..vault import frontmatter
 from ..vault.dashboard import (
     DASHBOARD_NAME,
@@ -45,11 +46,14 @@ async def link_topics(app: AppContainer, *, dry_run: bool) -> MigrationReport:
     app.index.refresh()
     for record in sorted(app.index.records(), key=lambda r: r.path):
         current = record.list_property("topics")
-        if record.note_type == "video-article":
+        if record.note_type in ARTICLE_NOTE_TYPES:
             wanted = current
-        elif record.note_type == "concept" and not current:
-            topic = app.topics.folder_topic(record.path)
-            wanted = [topic] if topic else []
+        elif record.note_type == "concept":
+            if current:
+                wanted = current
+            else:
+                topic = app.topics.folder_topic(record.path)
+                wanted = [topic] if topic else []
         else:
             continue
         if not wanted or (wanted == current and all(v.startswith("[[") for v in wanted)):
@@ -139,8 +143,8 @@ async def upgrade_bases(app: AppContainer, *, dry_run: bool) -> BasesReport:
 async def _upgrade_one(
     app: AppContainer, path: str, suffixes: tuple[str, ...], dry_run: bool
 ) -> str:
-    # Work on the exact bytes: read_note normalizes line endings and replaces
-    # invalid bytes, and writing that back would change more than the filter.
+    # Work on the exact bytes: read_note replaces invalid bytes, and writing that
+    # back would change more than the filter.
     raw_bytes = app.vault.paths.resolve(path, suffixes=suffixes).read_bytes()
     try:
         raw = raw_bytes.decode("utf-8")
@@ -162,8 +166,7 @@ async def _upgrade_one(
         if callable(change):
             change(lines)
     updated = newline.join(lines)
-    # replace_note hashes the file as read with universal newlines.
-    expected = sha256_text(raw.replace("\r\n", "\n").replace("\r", "\n"))
+    expected = sha256_text(raw)  # read_note keeps the original line endings
     try:
         await app.vault.replace_note(path, updated, expected_sha256=expected, suffixes=suffixes)
     except VideoKnowledgeError as exc:

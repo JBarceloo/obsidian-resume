@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import re
 
 from ..models import TranscriptSegment
@@ -39,32 +40,55 @@ def format_timestamp(seconds: float, *, always_hours: bool = False) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def _clean(text: str) -> str:
-    text = _TAG.sub("", text)
+def _clean(text: str, *, strip_tags: bool = True) -> str:
+    if strip_tags:
+        text = _TAG.sub("", text)
     text = html.unescape(text).replace("​", "")
     return _SPACES.sub(" ", text).strip()
 
 
+def _ms_to_seconds(value: object) -> float | None:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return number / 1000
+
+
 def parse_json3(raw: str) -> list[TranscriptSegment]:
-    data = json.loads(raw)
+    data = json.loads(raw.lstrip("\ufeff"))
+    if not isinstance(data, dict):
+        raise ValueError("json3 root must be a JSON object")
+    events = data.get("events")
+    if not isinstance(events, list):
+        return []
     segments: list[TranscriptSegment] = []
-    for event in data.get("events") or []:
-        segs = event.get("segs")
-        if not segs:
+    for event in events:
+        if not isinstance(event, dict):
             continue
-        text = _clean("".join(str(seg.get("utf8", "")) for seg in segs))
+        segs = event.get("segs")
+        if not isinstance(segs, list) or not segs:
+            continue
+        text = _clean(
+            "".join(str(seg.get("utf8", "")) for seg in segs if isinstance(seg, dict)),
+            strip_tags=False,
+        )
         if not text:
             continue
-        start = float(event.get("tStartMs", 0)) / 1000
+        start_raw = _ms_to_seconds(event.get("tStartMs", 0))
+        start = max(0.0, start_raw if start_raw is not None else 0.0)
         duration = event.get("dDurationMs")
-        end = start + float(duration) / 1000 if duration is not None else None
+        dur_sec = _ms_to_seconds(duration) if duration is not None else None
+        end = max(start, start + dur_sec) if dur_sec is not None else None
         segments.append(TranscriptSegment(start=start, end=end, text=text))
     return _dedupe(segments)
 
 
 def _cue_blocks(raw: str) -> list[tuple[float, float, list[str]]]:
     blocks: list[tuple[float, float, list[str]]] = []
-    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     index = 0
     while index < len(lines):
         match = _CUE_TIMING.match(lines[index])
@@ -75,8 +99,19 @@ def _cue_blocks(raw: str) -> list[tuple[float, float, list[str]]]:
         index += 1
         text_lines: list[str] = []
         # A cue ends at an empty line. YouTube auto captions contain lines made
-        # of a single space inside cues, so whitespace-only lines are content.
+        # of a single space inside cues, so whitespace-only lines are content
+        # unless they separate this cue from the next cue (or cue ID + timing).
         while index < len(lines) and lines[index] != "" and not _CUE_TIMING.match(lines[index]):
+            if not lines[index].strip():
+                probe = index + 1
+                while probe < len(lines) and not lines[probe].strip():
+                    probe += 1
+                if (
+                    probe >= len(lines)
+                    or _CUE_TIMING.match(lines[probe])
+                    or (probe + 1 < len(lines) and _CUE_TIMING.match(lines[probe + 1]))
+                ):
+                    break
             text_lines.append(lines[index])
             index += 1
         blocks.append((start, end, text_lines))

@@ -17,6 +17,9 @@ from .url_parser import is_allowed_host
 
 logger = logging.getLogger(__name__)
 
+_UPDATE_HINT = "update yt-dlp (e.g. `pip install -U yt-dlp` or your package manager)"
+_MAX_FILESIZE_MARKER = "larger than max-filesize"
+
 # yt-dlp extractors this server is willing to run. Restricting them prevents the
 # generic extractor from following a URL to an arbitrary host (SSRF).
 _EXTRACTORS = {"youtube": "youtube", "x": "twitter"}
@@ -93,7 +96,7 @@ class YtDlpExtractor:
             raise VideoKnowledgeError(
                 ErrorCode.EXTRACTION_FAILED,
                 "yt-dlp returned invalid metadata.",
-                recovery="Update yt-dlp (`sudo pacman -Syu yt-dlp`) and retry.",
+                recovery=f"{_UPDATE_HINT.capitalize()} and retry.",
                 stage=Stage.EXTRACTION,
                 retryable=True,
             ) from exc
@@ -181,6 +184,9 @@ class YtDlpExtractor:
         )
         if result.returncode != 0:
             raise self._classify_failure(result, "audio")
+        # With --max-filesize yt-dlp skips the download and still exits 0.
+        if _MAX_FILESIZE_MARKER in f"{result.stdout_text}\n{result.stderr_text}".lower():
+            raise self._size_limit_error()
         printed = [line.strip() for line in result.stdout_text.splitlines() if line.strip()]
         candidate = Path(printed[-1]) if printed else None
         if candidate is None or not candidate.is_file():
@@ -243,6 +249,15 @@ class YtDlpExtractor:
             )
 
     @staticmethod
+    def _size_limit_error() -> VideoKnowledgeError:
+        return VideoKnowledgeError(
+            ErrorCode.LIMIT_EXCEEDED,
+            "The media exceeds the configured download size limit.",
+            recovery="Raise [app].max_download_size_mb if this is intended.",
+            stage=Stage.EXTRACTION,
+        )
+
+    @staticmethod
     def _classify_failure(result: CommandResult, what: str) -> VideoKnowledgeError:
         tail = result.stderr_tail()
         lowered = tail.lower()
@@ -277,17 +292,12 @@ class YtDlpExtractor:
                 'access in Firefox, set [extractor].cookies_from_browser = "firefox".',
                 stage=Stage.ACCESS,
             )
-        if "file is larger than max-filesize" in lowered:
-            return VideoKnowledgeError(
-                ErrorCode.LIMIT_EXCEEDED,
-                "The media exceeds the configured download size limit.",
-                recovery="Raise [app].max_download_size_mb if this is intended.",
-                stage=Stage.EXTRACTION,
-            )
+        if _MAX_FILESIZE_MARKER in lowered:
+            return YtDlpExtractor._size_limit_error()
         return VideoKnowledgeError(
             ErrorCode.EXTRACTION_FAILED,
             f"yt-dlp failed while fetching {what}: {reason}",
-            recovery="Retry; if it keeps failing update yt-dlp (`sudo pacman -Syu yt-dlp`).",
+            recovery=f"Retry; if it keeps failing, {_UPDATE_HINT}.",
             stage=Stage.EXTRACTION,
             retryable=True,
         )

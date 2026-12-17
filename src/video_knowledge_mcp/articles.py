@@ -262,7 +262,10 @@ class ArticleService:
         if existing and not draft.update_existing:
             return self._already_saved(record, existing)
 
-        resolved, rejected = self._graph.resolve_relations(draft.relations)
+        resolved, rejected = self._graph.resolve_relations(
+            draft.relations,
+            source_path=existing["article_path"] if existing else None,
+        )
         threshold = self._settings.knowledge.link_threshold
         linked = [r for r in resolved if r.confidence >= threshold]
         pending = [r for r in resolved if r.confidence < threshold]
@@ -273,13 +276,18 @@ class ArticleService:
             t for t in dict.fromkeys(extract_wikilinks(body)) if not self._index.resolve(t)
         ]
 
-        target, transcript_path = self._plan(metadata, draft, existing, record)
         topics = await self._topics.resolve(draft.topics)
+        target, transcript_path = self._plan(metadata, draft, existing, record)
         article_link = wikilink(_stem(target.path))
         transcript_path, transcript_sha = await self._write_transcript(
             transcript_path, metadata, transcript, text_hash, article_link, draft
         )
         transcript_link = wikilink(_stem(transcript_path))
+        revision_of = (
+            self._index.link_for(existing["article_path"])
+            if target.mode == "revision" and existing
+            else None
+        )
         content = self.render_article(
             draft,
             metadata,
@@ -289,6 +297,7 @@ class ArticleService:
             transcript_link=transcript_link,
             review_pending=needs_review,
             topics=topics.values,
+            revision_of=revision_of,
         )
         try:
             article_path = await self._write_article(target, content)
@@ -402,6 +411,9 @@ class ArticleService:
         make the next update look like a manual edit and create a revision.
         """
         record = self._index.get(path)
+        if record is None:
+            self._index.refresh()
+            record = self._index.get(path)
         if record is None or record.note_type not in ARTICLE_NOTE_TYPES:
             return
         platform = str(record.properties.get("source_platform") or "")
@@ -478,10 +490,14 @@ class ArticleService:
 
         Returns ``(path, sha256)``; the sha is ``None`` when nothing was created.
         """
+        base = re.sub(r" \(rev \d+\)$", "", path.removesuffix(".md"))
         candidate, revision = path, 1
         while self._vault.exists(candidate):
             note = self._vault.read_note(candidate)
-            same_source = str(note.properties.get("source_id")) == _source_id(metadata)
+            same_source = (
+                str(note.properties.get("source_platform")) == metadata.platform
+                and str(note.properties.get("source_id")) == _source_id(metadata)
+            )
             if same_source and note.properties.get("text_sha256") == text_hash:
                 return candidate, None
             if not same_source:
@@ -491,7 +507,7 @@ class ArticleService:
                     stage=Stage.WRITING,
                 )
             revision += 1
-            candidate = f"{path.removesuffix('.md')} (rev {revision}).md"
+            candidate = f"{base} (rev {revision}).md"
         if isinstance(metadata, WebMetadata):
             content = self.render_web_source(metadata, transcript, text_hash, article_link, draft)
         else:
@@ -528,6 +544,7 @@ class ArticleService:
         transcript_link: str,
         review_pending: bool = False,
         topics: list[str] | None = None,
+        revision_of: str | None = None,
     ) -> str:
         typed: dict[str, list[str]] = {}
         for relation in relations:
@@ -564,6 +581,7 @@ class ArticleService:
             ),
             "status": "processed",
             "review_status": "pending" if review_pending else "none",
+            "revision_of": revision_of,
             "has_contradictions": any(r.type == "contradicts" for r in relations) or None,
             "pipeline_version": PIPELINE_VERSION,
         }
@@ -598,7 +616,7 @@ class ArticleService:
             "creator": metadata.creator,
             "published_at": _as_date(metadata.published_at),
             "processed_at": date.today(),
-            "language": transcript.language,
+            "language": _language_code(transcript.language),
             "transcription_method": transcript.method,
             "transcription_provider": transcript.provider,
             "transcription_model": transcript.model,
@@ -613,10 +631,10 @@ class ArticleService:
         )
         info = [
             "> [!info] Transcripción original",
-            f"> Idioma: {transcript.language or 'desconocido'} · Método: {transcript.method} · "
-            f"Proveedor: {provider}",
+            f"> Idioma: {_language_code(transcript.language) or 'desconocido'} · Método: "
+            f"{transcript.method} · Proveedor: {provider}",
             f"> Texto en el idioma original, sin traducir ni corregir. Artículo: {article_link}",
-            *(f"> {_neutralize(note)}" for note in transcript.notes),
+            *(f"> {_neutralize_web(note)}" for note in transcript.notes),
         ]
         lines = []
         for block in build_blocks(transcript.segments):
@@ -625,10 +643,10 @@ class ArticleService:
                 stamp = f"[{stamp}]({metadata.canonical_url}&t={int(block.start)}s)"
             else:
                 stamp = f"[{stamp}]"
-            speaker = f"**{_neutralize(block.speaker)}:** " if block.speaker else ""
-            lines.append(f"{stamp} {speaker}{_neutralize(block.text)}")
+            speaker = f"**{_neutralize_web(block.speaker)}:** " if block.speaker else ""
+            lines.append(f"{stamp} {speaker}{_neutralize_web(block.text)}")
         body = (
-            f"\n# {_neutralize(metadata.title)} — Transcripción\n\n"
+            f"\n# {_neutralize_web(metadata.title)} — Transcripción\n\n"
             + "\n".join(info)
             + "\n\n"
             + "\n\n".join(lines)

@@ -90,6 +90,8 @@ class NoteRecord:
     body: str
     links: list[str]
     mtime: float
+    mtime_ns: int = 0
+    size: int = 0
     relations: dict[str, list[str]] = field(default_factory=dict)
     declared: list[DeclaredRelation] = field(default_factory=list)
     terms: Counter[str] = field(default_factory=Counter)
@@ -126,14 +128,21 @@ class VaultIndex:
         for rel in self.vault.iter_note_paths():
             seen.add(rel)
             try:
-                mtime = (self.vault.root / rel).stat().st_mtime
+                st = (self.vault.root / rel).stat()
             except OSError:
                 continue
             current = self._records.get(rel)
-            if current is not None and current.mtime == mtime:
+            if (
+                current is not None
+                and current.mtime_ns == st.st_mtime_ns
+                and current.size == st.st_size
+            ):
                 continue
             try:
-                self._records[rel] = self._load(rel)
+                record = self._load(rel)
+                record.mtime_ns = st.st_mtime_ns
+                record.size = st.st_size
+                self._records[rel] = record
             except Exception:  # one unreadable note must not break the index
                 logger.warning("could not index %s", rel, exc_info=True)
         for rel in set(self._records) - seen:
@@ -245,6 +254,9 @@ class VaultIndex:
             return [record]
         key = fold(target.removesuffix(".md"))
         if "/" in target:
+            exact = [r for r in self._records.values() if fold(r.path.removesuffix(".md")) == key]
+            if exact:
+                return exact
             by_path = [r for r in self._records.values() if _path_matches(r.path, key)]
             if by_path:
                 return by_path
@@ -258,6 +270,9 @@ class VaultIndex:
         """How Obsidian resolves a wikilink: by path or file name only (never by alias)."""
         key = fold(target.removesuffix(".md"))
         if "/" in target:
+            exact = [r for r in self._records.values() if fold(r.path.removesuffix(".md")) == key]
+            if len(exact) == 1:
+                return exact[0]
             matches = [r for r in self._records.values() if _path_matches(r.path, key)]
         else:
             matches = [r for r in self._records.values() if fold(r.stem) == key]
@@ -300,6 +315,9 @@ class VaultIndex:
     def _link_points_to(self, link: str, record: NoteRecord) -> bool:
         key = fold(link.removesuffix(".md"))
         if "/" in link:
+            exact = [r for r in self._records.values() if fold(r.path.removesuffix(".md")) == key]
+            if exact:
+                return record in exact
             return _path_matches(record.path, key)
         return fold(record.stem) == key
 

@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import re
 import socket
+import zlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urljoin
@@ -32,6 +34,53 @@ _JSON_TYPES = frozenset({"application/json"})
 _HTML_ACCEPT = "text/html,application/xhtml+xml;q=0.9,application/pdf;q=0.8,*/*;q=0.1"
 _PDF_MAGIC = b"%PDF-"
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+_META_CHARSET = re.compile(
+    r"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9._-]+)""", re.IGNORECASE
+)
+_META_HTTP_EQUIV = re.compile(
+    r"""<meta[^>]+http-equiv\s*=\s*["']?content-type["']?[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([A-Za-z0-9._-]+)""",
+    re.IGNORECASE,
+)
+
+
+def _sniff_html_charset(body: bytes) -> str | None:
+    head = body[:4096].decode("ascii", errors="ignore")
+    for pattern in (_META_CHARSET, _META_HTTP_EQUIV):
+        match = pattern.search(head)
+        if match:
+            return match.group(1).strip()
+    return None
+
+
+class _BorrowedTransport(httpx2.AsyncBaseTransport):
+    """Wraps a caller-supplied transport so closing the client does not close it."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
+        self._inner = inner
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _PinnedTransport(httpx2.AsyncHTTPTransport):
+    """Resolves DNS once, validates all IPs are public, and connects directly with TLS SNI."""
+
+    def __init__(self, resolve_public: Callable[[str], Awaitable[str]]) -> None:
+        super().__init__()
+        self._resolve_public = resolve_public
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        original_host = request.url.host
+        ip = await self._resolve_public(original_host)
+        if "host" not in request.headers:
+            request.headers["host"] = request.url.netloc.decode("ascii")
+        request.url = request.url.copy_with(host=ip)
+        if request.url.scheme == "https":
+            request.extensions["sni_hostname"] = original_host.encode("ascii")
+        return await super().handle_async_request(request)
 
 
 @dataclass(frozen=True)
@@ -138,9 +187,14 @@ class WebFetcher:
         current = normalize_hop_url(url)
         requested = current
         timeout = self._settings.timeout_seconds
+        transport: httpx2.AsyncBaseTransport = (
+            _BorrowedTransport(self._transport)
+            if self._transport is not None
+            else _PinnedTransport(self._resolve_public_host)
+        )
         try:
             async with httpx2.AsyncClient(
-                transport=self._transport,
+                transport=transport,
                 follow_redirects=False,
                 # A proxy resolves names itself, past the public-address check.
                 trust_env=False,
@@ -148,10 +202,12 @@ class WebFetcher:
                 headers={
                     "User-Agent": self._settings.user_agent,
                     "Accept": accept,
+                    "Accept-Encoding": "gzip, deflate, identity",
                 },
             ) as client:
                 for _ in range(self._settings.max_redirects + 1):
-                    await self._check_host(current)
+                    if self._transport is not None:
+                        await self._check_host(current)
                     async with client.stream("GET", current) as response:
                         if response.status_code in _REDIRECT_STATUSES:
                             location = response.headers.get("location")
@@ -191,10 +247,7 @@ class WebFetcher:
             stage=Stage.ACCESS,
         )
 
-    async def _check_host(self, url: str) -> None:
-        host = httpx2.URL(url).host
-        # Residual risk: DNS is resolved here and again by the connection
-        # (resolve-then-connect), so DNS rebinding between the two is not prevented.
+    async def _resolve_public_host(self, host: str) -> str:
         try:
             addresses = await self._resolver(host)
         except OSError as exc:
@@ -210,6 +263,10 @@ class WebFetcher:
                 recovery="Only public web pages can be fetched.",
                 stage=Stage.INPUT,
             )
+        return addresses[0]
+
+    async def _check_host(self, url: str) -> None:
+        await self._resolve_public_host(httpx2.URL(url).host)
 
     async def _read_body(
         self, response: httpx2.Response, types: frozenset[str], requested: str, final: str
@@ -235,7 +292,7 @@ class WebFetcher:
                     stage=Stage.ACCESS,
                 )
             return FetchedPage(requested, final, "", PDF_TYPE, body)
-        encoding = response.charset_encoding or "utf-8"
+        encoding = response.charset_encoding or _sniff_html_charset(body) or "utf-8"
         try:
             text = body.decode(encoding, errors="replace")
         except LookupError:
@@ -255,7 +312,62 @@ class WebFetcher:
         declared = response.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > limit:
             raise too_big
+        if response.is_stream_consumed:
+            data = response.content
+            if len(data) > limit:
+                raise too_big
+            return data
+        encoding = response.headers.get("content-encoding", "").strip().lower()
         body = bytearray()
+        if encoding in ("", "identity"):
+            async for chunk in response.aiter_raw():
+                body.extend(chunk)
+                if len(body) > limit:
+                    raise too_big
+            return bytes(body)
+        if encoding in ("gzip", "x-gzip", "deflate"):
+            wbits = 16 + zlib.MAX_WBITS if "gzip" in encoding else zlib.MAX_WBITS
+            decompressor = zlib.decompressobj(wbits)
+            first_chunk = True
+            async for raw in response.aiter_raw():
+                if not raw:
+                    continue
+                remaining = limit - len(body) + 1
+                try:
+                    piece = decompressor.decompress(raw, remaining)
+                except zlib.error as exc:
+                    if first_chunk and encoding == "deflate":
+                        decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                        try:
+                            piece = decompressor.decompress(raw, remaining)
+                        except zlib.error as raw_exc:
+                            raise _access_error(
+                                ErrorCode.PAGE_UNAVAILABLE,
+                                "The response had corrupt compressed data.",
+                                "Retry later.",
+                            ) from raw_exc
+                    else:
+                        raise _access_error(
+                            ErrorCode.PAGE_UNAVAILABLE,
+                            "The response had corrupt compressed data.",
+                            "Retry later.",
+                        ) from exc
+                first_chunk = False
+                body.extend(piece)
+                if len(body) > limit or decompressor.unconsumed_tail:
+                    raise too_big
+            try:
+                tail = decompressor.flush(limit - len(body) + 1)
+            except zlib.error as exc:
+                raise _access_error(
+                    ErrorCode.PAGE_UNAVAILABLE,
+                    "The response had corrupt compressed data.",
+                    "Retry later.",
+                ) from exc
+            body.extend(tail)
+            if len(body) > limit:
+                raise too_big
+            return bytes(body)
         async for chunk in response.aiter_bytes():
             body.extend(chunk)
             if len(body) > limit:

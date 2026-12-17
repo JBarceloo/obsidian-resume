@@ -12,6 +12,20 @@ from ..procs import run_command
 from ..settings import Settings
 
 
+def _positive_float(value: object) -> float | None:
+    """Parse an ffprobe number; ``"N/A"``, garbage, NaN/Inf and non-positive give ``None``."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def _positive_int(value: object) -> int | None:
+    number = _positive_float(value)
+    return int(number) if number is not None else None
+
+
 @dataclass(frozen=True)
 class MediaInfo:
     duration_seconds: float | None
@@ -54,20 +68,34 @@ class MediaProcessor:
                 "ffprobe could not read the downloaded media.",
                 stage=Stage.EXTRACTION,
             )
-        data = json.loads(result.stdout_text or "{}")
-        stream = (data.get("streams") or [{}])[0]
-        duration = (data.get("format") or {}).get("duration")
-        if not data.get("streams"):
+        try:
+            data = json.loads(result.stdout_text or "{}")
+        except json.JSONDecodeError as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.EXTRACTION_FAILED,
+                "ffprobe returned invalid output for the downloaded media.",
+                stage=Stage.EXTRACTION,
+            ) from exc
+        if not isinstance(data, dict):
+            data = {}
+        streams = data.get("streams")
+        stream = streams[0] if isinstance(streams, list) and streams else None
+        if not isinstance(stream, dict):
+            stream = {}
+            streams = None
+        fmt = data.get("format")
+        duration = fmt.get("duration") if isinstance(fmt, dict) else None
+        if not streams:
             raise VideoKnowledgeError(
                 ErrorCode.UNSUPPORTED_CONTENT,
                 "The downloaded media has no audio track.",
                 stage=Stage.EXTRACTION,
             )
         return MediaInfo(
-            duration_seconds=float(duration) if duration not in (None, "N/A") else None,
-            codec=stream.get("codec_name"),
-            sample_rate=int(stream["sample_rate"]) if stream.get("sample_rate") else None,
-            channels=int(stream["channels"]) if stream.get("channels") else None,
+            duration_seconds=_positive_float(duration),
+            codec=str(stream["codec_name"]) if stream.get("codec_name") else None,
+            sample_rate=_positive_int(stream.get("sample_rate")),
+            channels=_positive_int(stream.get("channels")),
             size_bytes=path.stat().st_size,
         )
 
@@ -110,7 +138,15 @@ class MediaProcessor:
         info = await self.probe(source)
         total = info.duration_seconds or 0
         work_dir.mkdir(parents=True, exist_ok=True)
-        if total <= chunk_seconds or total == 0:
+        if not total:
+            # The container reports no duration (common with streamed webm): convert the whole
+            # file first and measure the converted audio, so the split below still works.
+            full = await self.convert(source, work_dir / f"full.{fmt}", fmt=fmt)
+            total = (await self.probe(full)).duration_seconds or 0
+            if total <= chunk_seconds:
+                return [AudioChunk(full, 0.0, float(total))]
+            source = full
+        if total <= chunk_seconds:
             target = await self.convert(source, work_dir / f"chunk-000.{fmt}", fmt=fmt)
             return [AudioChunk(target, 0.0, total)]
         result: list[AudioChunk] = []

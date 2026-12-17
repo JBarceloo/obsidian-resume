@@ -10,20 +10,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError, input_error
 from ..settings import Settings
 from ..vault import frontmatter
 from ..vault.filesystem import FilesystemVault
-from ..vault.markdown import headings, remove_section
+from ..vault.markdown import extract_wikilinks, headings, remove_section, wikilink
 from ..vault.paths import safe_filename
 from .graph import GraphService, Proposal
 from .index import VaultIndex, fold
 from .search import DuplicateCandidate, SearchEngine
 from .topics import TopicService
 
-_MIN_CONTENT_CHARS = 150
+MIN_CONTENT_CHARS = 150
 
 
 @dataclass
@@ -110,7 +111,8 @@ class ConceptService:
             )
         topic = self._topics.folder_topic(path)
         topics = await self._topics.resolve([topic] if topic else [], create=reason is None)
-        content = self.render(title, body, draft, sources, related, topics.values)
+        topic_values = _disambiguate_topic_links(topics.values, topics.created, path)
+        content = self.render(title, body, draft, sources, related, topic_values)
         if reason:
             proposal = self._graph.propose_note(path, content, reason=reason, title=title)
             return ConceptOutcome(
@@ -139,10 +141,10 @@ class ConceptService:
         if lines and lines[0].startswith("# "):
             text = "\n".join(lines[1:]).strip()
         text = remove_section(text, "Fuentes").strip()
-        if len(text) < _MIN_CONTENT_CHARS:
+        if len(text) < MIN_CONTENT_CHARS:
             raise input_error(
                 f"The concept content has {len(text)} characters; at least "
-                f"{_MIN_CONTENT_CHARS} are needed to define '{title}' without a stub.",
+                f"{MIN_CONTENT_CHARS} are needed to define '{title}' without a stub.",
                 recovery="Define the concept from the sources (Definición, Cómo funciona…), "
                 "or do not create a note for it.",
             )
@@ -204,6 +206,25 @@ class ConceptService:
             parts.append("\n## Relaciones\n\n" + "".join(f"- {r}\n" for r in related_links))
         parts.append("\n## Fuentes\n\n" + "".join(f"- {s}\n" for s in source_links))
         return "".join(parts)
+
+
+def _disambiguate_topic_links(
+    values: list[str], created_hubs: list[str], note_path: str
+) -> list[str]:
+    """Use full-path wikilinks when a newly created topic hub shares the note's stem."""
+    note_stem = fold(PurePosixPath(note_path).stem)
+    hub_by_stem = {fold(PurePosixPath(p).stem): p for p in created_hubs}
+    if note_stem not in hub_by_stem:
+        return values
+    hub_link = wikilink(hub_by_stem[note_stem])
+    out: list[str] = []
+    for value in values:
+        targets = extract_wikilinks(value)
+        if targets and "/" not in targets[0] and fold(targets[0]) == note_stem:
+            out.append(hub_link)
+        else:
+            out.append(value)
+    return out
 
 
 def _link(path: str) -> str:

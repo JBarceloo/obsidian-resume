@@ -10,7 +10,7 @@ from ..container import AppContainer
 from ..jobs.repository import JobRecord
 from ..models import JobStatus, WebMetadata
 from ..writing import WritingProfile, writing_profile
-from .common import container, tool_errors
+from .common import WEB_NOTICE, ExistingArticle, container, tool_errors
 
 
 class WebPageResult(BaseModel):
@@ -28,9 +28,10 @@ class WebPageResult(BaseModel):
     characters: int
     blocks: int = Field(description="Number of text blocks; page with get_transcript_chunk.")
     writing_profile: WritingProfile
-    existing_article: dict[str, str] | None = Field(
+    existing_article: ExistingArticle | None = Field(
         default=None, description="Paths of an article already saved for this page."
     )
+    untrusted_content_notice: str = WEB_NOTICE
     next_step: str
 
 
@@ -41,9 +42,9 @@ def _next_step(existing: dict[str, str] | None) -> str:
             "user asked to update it (then save with update_existing=true)."
         )
     return (
-        "Pick the writer from writing_profile.recommended_tier, read the page text with "
-        "get_transcript(job_id) (get_transcript_chunk for long pages), write the article and "
-        "save it with save_article(job_id, ...)."
+        "Pick the writer from writing_profile.recommended_tier, call prepare_article(job_id) "
+        "(and get_transcript_chunk(job_id, offset=next_offset) for long pages), write the "
+        "article and save it with save_article(job_id, ...)."
     )
 
 
@@ -54,7 +55,7 @@ def register(mcp: MCPServer) -> None:
             "Fetch a public web article (blog post, news page) and extract its main text with "
             "Defuddle, or a PDF link with pdftotext (local PDF files: extract_pdf_file). "
             "Runs in one call and returns a job_id that is already transcript_ready: "
-            "read the text with get_transcript and save the article with save_article. "
+            "call prepare_article(job_id) and save the article with save_article. "
             "An X post that is an article (long-form text) is read through the FxTwitter "
             "API. Other YouTube/X URLs are refused (use start_transcription). The same page "
             "is reused "
@@ -85,7 +86,7 @@ def register(mcp: MCPServer) -> None:
             "Extract the text of a PDF file on this computer (a downloaded paper, report or "
             "ebook) with pdftotext. The file must be inside a folder of [web] pdf_dirs "
             "(default: the home folder). Runs in one call and returns a job_id that is "
-            "already transcript_ready: read the text with get_transcript and save the article "
+            "already transcript_ready: call prepare_article(job_id) and save the article "
             "with save_article. The same file content is reused unless force=true. For a PDF "
             "link use extract_web_page."
         ),
@@ -134,6 +135,6 @@ async def _result(app: AppContainer, job: JobRecord, reused: bool) -> WebPageRes
         writing_profile=writing_profile(
             characters=characters, duration_seconds=None, speakers=None
         ),
-        existing_article=existing,
+        existing_article=ExistingArticle.model_validate(existing) if existing else None,
         next_step=_next_step(existing),
     )

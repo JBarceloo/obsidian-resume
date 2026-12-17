@@ -36,6 +36,7 @@ class ErrorCode(StrEnum):
     PROPOSAL_NOT_FOUND = "proposal_not_found"
     VALIDATION_ERROR = "validation_error"
     TIMEOUT = "timeout"
+    INTERRUPTED = "interrupted"
     DEPENDENCY_MISSING = "dependency_missing"
     INTERNAL_ERROR = "internal_error"
 

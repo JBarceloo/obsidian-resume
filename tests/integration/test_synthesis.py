@@ -141,11 +141,14 @@ async def test_synthesis_sources_are_checked(settings: Settings, vault: Path) ->
     _seed_vault(vault)
     base = {"title": "Síntesis", "content": CONTENT, "topics": [], "draft_model": "m"}
     cases = [
-        (["Articles/Agentes A.md"], "at least 2"),
         (["Articles/Agentes A.md", "Articles/No existe.md"], "does not exist"),
         (["Articles/Agentes A.md", "Sources/Web/Agentes B - Source.md"], "page source"),
     ]
     async with Client(build_server(settings)) as client:
+        too_few = await client.call_tool(
+            "save_synthesis_note", base | {"source_paths": ["Articles/Agentes A.md"]}
+        )
+        assert too_few.is_error
         for sources, message in cases:
             result = await client.call_tool("save_synthesis_note", base | {"source_paths": sources})
             assert result.is_error, sources
@@ -156,7 +159,7 @@ async def test_synthesis_sources_are_checked(settings: Settings, vault: Path) ->
             "save_synthesis_note",
             base | {"content": "Muy corto." * 5, "source_paths": ["Agentes A", "Agentes B"]},
         )
-        assert _error(short)["code"] == "validation_error"
+        assert short.is_error
     assert not (vault / "Syntheses").exists()
 
 

@@ -9,7 +9,10 @@ pipeline (save, relations, topics, concepts) works unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import os
+import stat
 import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -46,9 +49,9 @@ class WebPageService:
         self._fetcher = fetcher
         self._extractor = extractor
         self._pdf = pdf_extractor or PdfExtractor(settings.web)
+        self._page_locks: dict[str, asyncio.Lock] = {}
 
-    async def extract(self, url: str, *, force: bool = False) -> tuple[JobRecord, bool]:
-        """Fetch and extract ``url``. Returns ``(job, reused)``."""
+    def _require_enabled(self) -> None:
         if not self._settings.web.enabled:
             raise VideoKnowledgeError(
                 ErrorCode.UNSUPPORTED_CONTENT,
@@ -56,61 +59,72 @@ class WebPageService:
                 recovery="Set [web] enabled = true in config.toml and restart the server.",
                 stage=Stage.CONFIGURATION,
             )
+
+    def _page_lock(self, page_id: str) -> asyncio.Lock:
+        return self._page_locks.setdefault(page_id, asyncio.Lock())
+
+    async def extract(self, url: str, *, force: bool = False) -> tuple[JobRecord, bool]:
+        """Fetch and extract ``url``. Returns ``(job, reused)``."""
+        self._require_enabled()
         x_post = self._x_post(url)
         if x_post is not None:
             return await self._extract_x_article(x_post, force=force)
         requested = normalize_web_url(url, self._settings.extractor.allowed_domains)
         page = await self._fetcher.fetch(requested)
         page_id = page_id_for(page.final_url)
-        previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
-        if not force and (reusable := _reusable(previous)):
-            return reusable, True
-        host = urlsplit(page.final_url).hostname or ""
-        if page.content_type == PDF_TYPE:
-            name = unquote(urlsplit(page.final_url).path.rsplit("/", 1)[-1]) or host
-            pdf = await self._pdf.extract(page.data, fallback_title=name)
-            metadata = _pdf_metadata(pdf, page_id, page.final_url, page.requested_url, host)
-            return self._store(metadata, pdf.blocks, PDF_PROVIDER, len(previous)), False
+        async with self._page_lock(page_id):
+            previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
+            if not force and (reusable := _reusable(previous)):
+                return reusable, True
+            host = urlsplit(page.final_url).hostname or ""
+            if page.content_type == PDF_TYPE:
+                name = unquote(urlsplit(page.final_url).path.rsplit("/", 1)[-1]) or host
+                pdf = await self._pdf.extract(page.data, fallback_title=name)
+                metadata = _pdf_metadata(pdf, page_id, page.final_url, page.requested_url, host)
+                return self._store(metadata, pdf.blocks, PDF_PROVIDER, notes=pdf.notes), False
 
-        extracted = await self._extractor.extract(page.html, page.final_url)
-        blocks = split_blocks(extracted.markdown)
-        if not blocks:
-            raise VideoKnowledgeError(
-                ErrorCode.UNSUPPORTED_CONTENT,
-                "No article text was found on the page.",
-                recovery="The page may need JavaScript or a login; try another URL.",
-                stage=Stage.EXTRACTION,
+            extracted = await self._extractor.extract(page.html, page.final_url)
+            blocks = split_blocks(extracted.markdown)
+            if not blocks:
+                raise VideoKnowledgeError(
+                    ErrorCode.UNSUPPORTED_CONTENT,
+                    "No article text was found on the page.",
+                    recovery="The page may need JavaScript or a login; try another URL.",
+                    stage=Stage.EXTRACTION,
+                )
+            metadata = WebMetadata(
+                page_id=page_id,
+                canonical_url=page.final_url,
+                requested_url=page.requested_url,
+                title=extracted.title or host,
+                site_name=extracted.site_name,
+                author=extracted.author,
+                published_at=extracted.published_at,
+                language=extracted.language,
+                description=extracted.description,
+                domain=extracted.domain or host,
+                word_count=extracted.word_count,
             )
-        metadata = WebMetadata(
-            page_id=page_id,
-            canonical_url=page.final_url,
-            requested_url=page.requested_url,
-            title=extracted.title or host,
-            site_name=extracted.site_name,
-            author=extracted.author,
-            published_at=extracted.published_at,
-            language=extracted.language,
-            description=extracted.description,
-            domain=extracted.domain or host,
-            word_count=extracted.word_count,
-        )
-        return self._store(metadata, blocks, WEB_PROVIDER, len(previous)), False
+            return self._store(metadata, blocks, WEB_PROVIDER), False
 
     async def extract_file(self, path: str, *, force: bool = False) -> tuple[JobRecord, bool]:
         """Extract a local PDF inside ``[web] pdf_dirs``. Returns ``(job, reused)``.
 
         The job is keyed by the file content, so a moved or renamed copy is reused.
         """
+        self._require_enabled()
         resolved = self._local_pdf(path)
-        data = _read_pdf(resolved, self._settings.web.max_pdf_mb)
-        page_id = hashlib.sha256(data).hexdigest()[:16]
-        previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
-        if not force and (reusable := _reusable(previous)):
-            return reusable, True
-        pdf = await self._pdf.extract(data, fallback_title=resolved.stem)
-        uri = resolved.as_uri()
-        metadata = _pdf_metadata(pdf, page_id, uri, uri, "local file")
-        return self._store(metadata, pdf.blocks, PDF_PROVIDER, len(previous)), False
+        data, page_id = await asyncio.to_thread(
+            _read_and_hash_pdf, resolved, self._settings.web.max_pdf_mb
+        )
+        async with self._page_lock(page_id):
+            previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
+            if not force and (reusable := _reusable(previous)):
+                return reusable, True
+            pdf = await self._pdf.extract(data, fallback_title=resolved.stem)
+            uri = resolved.as_uri()
+            metadata = _pdf_metadata(pdf, page_id, uri, uri, "local file")
+            return self._store(metadata, pdf.blocks, PDF_PROVIDER, notes=pdf.notes), False
 
     def _local_pdf(self, raw: str) -> Path:
         expanded = Path(raw.strip()).expanduser()
@@ -155,7 +169,12 @@ class WebPageService:
         try:
             ref = parse_video_url(url, self._settings.extractor.allowed_domains)
         except VideoKnowledgeError:
-            if "/i/article/" in url.lower():
+            parts = urlsplit((url or "").strip().strip("<>"))
+            host = (parts.hostname or "").lower().rstrip(".")
+            is_x_host = host in ("x.com", "twitter.com") or host.endswith(
+                (".x.com", ".twitter.com")
+            )
+            if is_x_host and "/i/article/" in parts.path.lower():
                 raise VideoKnowledgeError(
                     ErrorCode.UNSUPPORTED_CONTENT,
                     "This is the link of an X Article, which cannot be read directly.",
@@ -179,43 +198,51 @@ class WebPageService:
             )
         canonical = article.canonical_url or post_url
         page_id = page_id_for(canonical)
-        previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
-        if not force and (reusable := _reusable(previous)):
-            return reusable, True
-        blocks = split_blocks(article.markdown)
-        if not blocks:
-            raise VideoKnowledgeError(
-                ErrorCode.UNSUPPORTED_CONTENT,
-                "The X article has no text.",
-                recovery="Open the post in a browser to check it.",
-                stage=Stage.EXTRACTION,
+        async with self._page_lock(page_id):
+            previous = self._repo.jobs_for_source(WEB_PLATFORM, page_id)
+            if not force and (reusable := _reusable(previous)):
+                return reusable, True
+            blocks = split_blocks(article.markdown)
+            if not blocks:
+                raise VideoKnowledgeError(
+                    ErrorCode.UNSUPPORTED_CONTENT,
+                    "The X article has no text.",
+                    recovery="Open the post in a browser to check it.",
+                    stage=Stage.EXTRACTION,
+                )
+            metadata = WebMetadata(
+                page_id=page_id,
+                canonical_url=canonical,
+                requested_url=post_url,
+                title=article.title,
+                site_name="X",
+                author=article.author,
+                published_at=article.published_at,
+                language=article.language,
+                description=article.description,
+                domain="x.com",
+                word_count=len(article.markdown.split()),
             )
-        metadata = WebMetadata(
-            page_id=page_id,
-            canonical_url=canonical,
-            requested_url=post_url,
-            title=article.title,
-            site_name="X",
-            author=article.author,
-            published_at=article.published_at,
-            language=article.language,
-            description=article.description,
-            domain="x.com",
-            word_count=len(article.markdown.split()),
-        )
-        return self._store(metadata, blocks, X_ARTICLE_PROVIDER, len(previous)), False
+            return self._store(metadata, blocks, X_ARTICLE_PROVIDER), False
 
     def _store(
-        self, metadata: WebMetadata, blocks: list[str], provider: str, revision: int
+        self,
+        metadata: WebMetadata,
+        blocks: list[str],
+        provider: str,
+        *,
+        notes: list[str] | None = None,
     ) -> JobRecord:
         """Create a job that is already transcript_ready, holding the page text."""
         page_id = metadata.page_id
+        revision = len(self._repo.jobs_for_source(WEB_PLATFORM, page_id))
         result = TranscriptResult(
             segments=[TranscriptSegment(start=0, text=block) for block in blocks],
             language=metadata.language,
             method="extraction",
             provider=provider,
             source_format="markdown",
+            notes=list(notes or ()),
         )
         timestamp = now_iso()
         record = JobRecord(
@@ -270,11 +297,41 @@ def _path_error(code: ErrorCode, message: str, recovery: str) -> VideoKnowledgeE
     return VideoKnowledgeError(code, message, recovery=recovery, stage=Stage.INPUT)
 
 
+def _read_and_hash_pdf(path: Path, max_mb: int) -> tuple[bytes, str]:
+    data = _read_pdf(path, max_mb)
+    return data, hashlib.sha256(data).hexdigest()[:16]
+
+
 def _read_pdf(path: Path, max_mb: int) -> bytes:
     limit = max_mb * 1024 * 1024
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
-        with path.open("rb") as handle:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise _path_error(
+            ErrorCode.VALIDATION_ERROR,
+            f"'{path.name}' cannot be read ({exc.strerror or exc}).",
+            "Check the file permissions.",
+        ) from exc
+    try:
+        with os.fdopen(fd, "rb") as handle:
+            st = os.fstat(handle.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                raise _path_error(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"'{path}' is not a regular file.",
+                    "Give the path of a PDF file.",
+                )
+            if st.st_size > limit:
+                raise VideoKnowledgeError(
+                    ErrorCode.LIMIT_EXCEEDED,
+                    f"The PDF is larger than {max_mb} MB.",
+                    recovery="Raise [web] max_pdf_mb if it is legitimate.",
+                    stage=Stage.INPUT,
+                )
             data = handle.read(limit + 1)
+    except VideoKnowledgeError:
+        raise
     except OSError as exc:
         raise _path_error(
             ErrorCode.VALIDATION_ERROR,

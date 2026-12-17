@@ -7,7 +7,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from ..batch import MAX_BATCH_URLS, start_batch
-from .common import container, tool_errors
+from .common import ExistingArticle, container, tool_errors
 
 
 class BatchItemOut(BaseModel):
@@ -16,7 +16,7 @@ class BatchItemOut(BaseModel):
     status: str = Field(description="Job status, 'existing' (article saved) or 'error'.")
     job_id: str | None = None
     title: str | None = None
-    existing_article: dict[str, str] | None = None
+    existing_article: ExistingArticle | None = None
     error: dict[str, Any] | None = None
 
 

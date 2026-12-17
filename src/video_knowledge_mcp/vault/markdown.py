@@ -7,6 +7,7 @@ import re
 _WIKILINK = re.compile(r"(?<!\\)!?\[\[([^\[\]|#^]+?)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
+_DISPLAY_UNSAFE = re.compile(r"[\[\]|\r\n]+")
 
 
 def extract_wikilinks(text: str) -> list[str]:
@@ -29,6 +30,8 @@ def extract_wikilinks(text: str) -> list[str]:
 def wikilink(target: str, display: str | None = None) -> str:
     """Build ``[[target|display]]``; ``target`` is a stem or a path without ``.md``."""
     target = target.removesuffix(".md")
+    if display:
+        display = re.sub(r"\s+", " ", _DISPLAY_UNSAFE.sub(" ", display)).strip()
     if display and display != target and display != target.rsplit("/", 1)[-1]:
         return f"[[{target}|{display}]]"
     return f"[[{target}]]"
@@ -122,8 +125,11 @@ def remove_section(text: str, heading: str) -> str:
     lines = text.splitlines()
     out: list[str] = []
     skipping = False
+    in_fence = False
     for line in lines:
-        match = _HEADING.match(line)
+        if _FENCE.match(line):
+            in_fence = not in_fence
+        match = None if in_fence or _FENCE.match(line) else _HEADING.match(line)
         if match and len(match.group(1)) <= 2:
             skipping = match.group(2).strip().casefold() == heading.casefold()
             if skipping:

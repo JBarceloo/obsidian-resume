@@ -83,11 +83,15 @@ class JobManager:
         if not self.jobs_dir.is_dir():
             return 0
         keep_seconds = self._settings.storage.keep_audio_days * 86400
+        active = set(self._tasks) | self._repo.active_job_ids()
         removed = 0
         for path in self.jobs_dir.iterdir():
-            if not path.is_dir() or path.name in self._tasks:
+            if not path.is_dir() or path.name in active:
                 continue
-            age = time.time() - path.stat().st_mtime
+            try:
+                age = time.time() - path.stat().st_mtime
+            except FileNotFoundError:
+                continue
             if age >= keep_seconds:
                 shutil.rmtree(path, ignore_errors=True)
                 removed += 1
@@ -110,7 +114,7 @@ class JobManager:
             revision = len(self._repo.jobs_for_source(ref.platform, ref.video_id))
         key = idempotency_key(ref.platform, ref.video_id, vault, revision)
         if not force:
-            existing = self._latest_reusable(ref)
+            existing = self._repo.find_reusable_job(key)
             if existing:
                 return existing, True
         timestamp = now_iso()
@@ -275,6 +279,7 @@ class JobManager:
                 attempts,
             )
         finally:
+            self._events.pop(job_id, None)
             if self._settings.storage.keep_audio_days == 0:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -300,6 +305,12 @@ class JobManager:
             self._update(job_id, JobStatus.DOWNLOADING_AUDIO, 0.2, "Downloading audio")
             path = await self._extractor.download_audio(ref, work_dir / "download")
             info = await self._media.probe(path)
+            if metadata.duration_seconds is None and info.duration_seconds is not None:
+                updated_meta = metadata.model_copy(
+                    update={"duration_seconds": info.duration_seconds}
+                )
+                self._extractor.check_limits(updated_meta)
+                asset.metadata = updated_meta
             self._repo.update_job(
                 job_id,
                 media={

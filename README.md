@@ -223,7 +223,6 @@ uv run ruff check && uv run ruff format --check
 - Search is BM25 + metadata; there is no vector index yet (`use_semantic_index` is reserved).
 - The Base dashboard was validated as YAML, not opened in the Obsidian UI.
 - Jobs interrupted by a server restart are marked failed; start them again.
-- Web extraction cannot run JavaScript: pages that render their text in the browser, or need a login, are refused. PDFs are not supported yet.
+- Web extraction cannot run JavaScript: pages that render their text in the browser, or need a login, are refused.
 - X Articles depend on the third-party FxTwitter API; images inside them are not kept.
-- Topic hubs do not list syntheses in their own section yet; a synthesis links its hubs through `topics`, so it shows in the hub's backlinks and in the graph.
 - Defuddle was compared against trafilatura on four real pages; the fetch path itself is covered by simulated HTTP tests.

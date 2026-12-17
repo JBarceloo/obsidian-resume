@@ -8,6 +8,7 @@ used is read from whisper.cpp's own log and reported in the transcript notes.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -17,6 +18,7 @@ from ..models import TranscriptResult, TranscriptSegment
 from ..procs import run_command, which
 from ..settings import Settings
 from ..video.media import MediaProcessor
+from ..video.metadata import base_language
 from .base import MediaAsset, ProviderStatus
 
 _GPU_BACKEND = re.compile(r"using (\w+) backend")
@@ -63,7 +65,8 @@ class WhisperCppProvider:
         source = await media.local_audio()
         wav = await self._media.convert(source, media.work_dir / "whisper-input.wav", fmt="wav")
         out_base = media.work_dir / "whisper-output"
-        lang = language or self._cfg.language or "auto"
+        raw_lang = language or self._cfg.language or "auto"
+        lang = "auto" if raw_lang == "auto" else (base_language(raw_lang) or raw_lang)
         argv = [
             self._cfg.binary,
             "-m",
@@ -100,7 +103,17 @@ class WhisperCppProvider:
                 recovery='Use a Vulkan build of whisper.cpp or set backend = "auto".',
                 stage=Stage.PROVIDER,
             )
-        segments, detected = parse_whisper_json(output.read_text(encoding="utf-8"))
+        try:
+            segments, detected = parse_whisper_json(
+                output.read_text(encoding="utf-8", errors="replace")
+            )
+        except (json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.PROVIDER_FAILED,
+                f"whisper.cpp returned invalid JSON output: {exc}",
+                stage=Stage.TRANSCRIPTION,
+                retryable=True,
+            ) from exc
         if not segments:
             raise VideoKnowledgeError(
                 ErrorCode.TRANSCRIPTION_FAILED,
@@ -129,14 +142,33 @@ class WhisperCppProvider:
 
 def parse_whisper_json(raw: str) -> tuple[list[TranscriptSegment], str | None]:
     data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("whisper JSON root must be an object")
+    items = data.get("transcription")
     segments: list[TranscriptSegment] = []
-    for item in data.get("transcription") or []:
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
         text = " ".join(str(item.get("text", "")).split())
         if not text:
             continue
-        offsets = item.get("offsets") or {}
-        start = float(offsets.get("from", 0)) / 1000
-        end = float(offsets["to"]) / 1000 if offsets.get("to") is not None else None
+        offsets = item.get("offsets")
+        if not isinstance(offsets, dict):
+            offsets = {}
+        try:
+            start_raw = float(offsets.get("from", 0)) / 1000
+        except (TypeError, ValueError):
+            start_raw = 0.0
+        start = max(0.0, start_raw) if math.isfinite(start_raw) else 0.0
+        end: float | None = None
+        if offsets.get("to") is not None:
+            try:
+                end_raw = float(offsets["to"]) / 1000
+            except (TypeError, ValueError):
+                end_raw = None
+            if end_raw is not None and math.isfinite(end_raw):
+                end = max(start, end_raw)
         segments.append(TranscriptSegment(start=start, end=end, text=text))
-    language = (data.get("result") or {}).get("language")
-    return segments, language
+    result_block = data.get("result")
+    language = result_block.get("language") if isinstance(result_block, dict) else None
+    return segments, language if isinstance(language, str) else None

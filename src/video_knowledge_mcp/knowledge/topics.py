@@ -173,8 +173,8 @@ class TopicService:
                 aliases=[],
                 concepts=[],
                 threshold=self._settings.knowledge.duplicate_similarity_threshold,
+                note_types={TOPIC_TYPE},
             )
-            if d.record.note_type == TOPIC_TYPE
         ]
         if similar:
             return (

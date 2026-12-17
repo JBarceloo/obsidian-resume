@@ -81,8 +81,8 @@ def build_server(settings: Settings) -> MCPServer[AppContainer]:
     @asynccontextmanager
     async def lifespan(_server: MCPServer[AppContainer]) -> AsyncIterator[AppContainer]:
         app = AppContainer(settings)
-        await app.startup()
         try:
+            await app.startup()
             yield app
         finally:
             await app.shutdown()

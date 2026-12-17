@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..errors import VideoKnowledgeError
 from ..guidelines import article_guidelines
 from ..writing import WritingProfile, writing_profile
-from .common import container, tool_errors
+from .common import PREPARE_NOTICE, ExistingArticle, container, tool_errors
 from .knowledge_tools import NoteHit
 from .transcript_tools import _FULL_TRANSCRIPT_CHAR_LIMIT, JobIdArg, TranscriptPage, _page
 
@@ -30,7 +30,7 @@ class PrepareArticleResult(BaseModel):
     published_at: str | None = None
     language: str | None = None
     writing_profile: WritingProfile
-    existing_article: dict[str, str] | None = Field(
+    existing_article: ExistingArticle | None = Field(
         default=None, description="Paths of an article already saved for this source."
     )
     guidelines: str | None = Field(
@@ -43,6 +43,7 @@ class PrepareArticleResult(BaseModel):
     )
     existing_topics: list[str] = Field(description="Topic hubs: reuse these names as topics.")
     concept_folders: list[str] = Field(description="Existing topic folders for concept notes.")
+    untrusted_content_notice: str = PREPARE_NOTICE
     next_step: str
 
 
@@ -107,7 +108,7 @@ def register(mcp: MCPServer) -> None:
                 duration_seconds=metadata.get("duration_seconds"),
                 speakers=(record.result or {}).get("speakers"),
             ),
-            existing_article=existing,
+            existing_article=ExistingArticle.model_validate(existing) if existing else None,
             guidelines=article_guidelines() if include_guidelines else None,
             transcript=page,
             related_candidates=candidates,
@@ -117,8 +118,9 @@ def register(mcp: MCPServer) -> None:
                 "An article already exists: report its path and stop unless the user asked to "
                 "update it."
                 if existing
-                else "Read the rest of the text with get_transcript_chunk(next_offset) when "
-                "transcript.complete is false, write the article, check relations with "
-                "find_related_notes(title, summary, concepts) and get_note, then save_article."
+                else "Read the rest of the text with get_transcript_chunk(job_id, "
+                "offset=next_offset) when transcript.complete is false, write the article, check "
+                "relations with find_related_notes(title, summary, concepts) and get_note, then "
+                "save_article."
             ),
         )

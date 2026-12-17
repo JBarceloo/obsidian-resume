@@ -21,7 +21,7 @@ from ..models import ARTICLE_NOTE_TYPES, SOURCE_NOTE_TYPES
 from ..settings import Settings
 from ..vault import frontmatter
 from ..vault.filesystem import FilesystemVault, sha256_text
-from ..vault.markdown import insert_in_section
+from ..vault.markdown import insert_in_section, wikilink
 from .index import NoteRecord, VaultIndex, fold
 from .relations import (
     RejectedRelation,
@@ -321,8 +321,13 @@ class GraphService:
     async def apply(
         self, proposal_id: str, *, approved: bool, change_ids: list[str] | None = None
     ) -> Proposal:
+        self._index.refresh()
         proposal = self.get(proposal_id)
-        selected = set(change_ids or [c.change_id for c in proposal.changes])
+        selected = (
+            set(change_ids)
+            if change_ids is not None
+            else {c.change_id for c in proposal.changes}
+        )
         unknown = selected - {c.change_id for c in proposal.changes}
         if unknown:
             raise VideoKnowledgeError(
@@ -340,6 +345,7 @@ class GraphService:
         proposal.status = _proposal_status(proposal.changes)
         self._save(proposal)
         await self._refresh_review_status(proposal.source_path)
+        self._index.refresh()
         return proposal
 
     async def _apply_change(self, change: GraphChange) -> None:
@@ -360,6 +366,12 @@ class GraphService:
                 if updated is None:
                     change.status = "already_present"
                     return
+                if change.kind == "relation" and change.dedupe_target:
+                    updated = _sync_relation_frontmatter(
+                        updated,
+                        wikilink(change.dedupe_target),
+                        change.relation_type,
+                    )
                 try:
                     await self._vault.replace_note(
                         change.note_path, updated, expected_sha256=note.sha256
@@ -456,7 +468,7 @@ class GraphService:
         found: dict[tuple[str, str | None, str], RelatedDocument] = {}
 
         def add(doc: RelatedDocument) -> None:
-            if wanted and doc.relation_type not in wanted:
+            if wanted and doc.relation_type is not None and doc.relation_type not in wanted:
                 return
             key = (doc.direction, doc.relation_type, doc.path or fold(doc.target))
             current = found.get(key)
@@ -492,7 +504,7 @@ class GraphService:
                             origin=f"{rel.origin} of {other.path}",
                         )
                     )
-        if include_links and not wanted:
+        if include_links:
             typed_paths = {d.path for d in found.values() if d.path}
             for link in dict.fromkeys(record.links):
                 target = self._index.resolve_link(link)
@@ -539,6 +551,35 @@ class GraphService:
 
 def new_proposal_id() -> str:
     return "prop_" + uuid.uuid4().hex[:12]
+
+
+def _sync_relation_frontmatter(
+    text: str, target_link: str, relation_type: str | None
+) -> str:
+    """Keep ``related_notes``, typed relation lists and ``has_contradictions`` in sync."""
+    try:
+        props, _, has_block = frontmatter.split(text)
+    except frontmatter.FrontmatterError:
+        return text
+    if not has_block or props.get("type") not in ARTICLE_NOTE_TYPES:
+        return text
+    updated = text
+    related = frontmatter.as_list(props.get("related_notes"))
+    if target_link not in related:
+        candidate = frontmatter.set_list(updated, "related_notes", [*related, target_link])
+        if candidate is not None:
+            updated = candidate
+    if relation_type:
+        typed = frontmatter.as_list(props.get(relation_type))
+        if target_link not in typed:
+            candidate = frontmatter.set_list(updated, relation_type, [*typed, target_link])
+            if candidate is not None:
+                updated = candidate
+    if relation_type == "contradicts" and not props.get("has_contradictions"):
+        candidate = frontmatter.set_scalar(updated, "has_contradictions", True, insert=True)
+        if candidate is not None:
+            updated = candidate
+    return updated
 
 
 def _proposal_status(changes: list[GraphChange]) -> str:

@@ -14,12 +14,18 @@ _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]{8,}"), "Bearer ***"),
     (
-        re.compile(r"(?i)(api[_-]?key|token|secret|password)(\s*[=:]\s*)\S+"),
-        r"\1\2***",
+        re.compile(
+            r"""(?i)(["']?(?:api[_-]?key|token|secret|password)["']?\s*[=:]\s*)"""
+            r"""(?:["'][^"'\n]*["']|\S+)"""
+        ),
+        r"\1***",
     ),
     (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "***"),
     (re.compile(r"(?i)(cookie|set-cookie)(\s*[=:]\s*)[^\n]+"), r"\1\2***"),
-    (re.compile(r"([?&](?:key|sig|signature|token)=)[^&\s]+"), r"\1***"),
+    (
+        re.compile(r"(?i)([?&](?:key|api[_-]?key|sig|signature|token|access_token)=)[^&\s]+"),
+        r"\1***",
+    ),
 ]
 
 

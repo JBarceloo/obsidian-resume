@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
@@ -109,7 +110,7 @@ class SearchEngine:
         n_docs = len(records)
         avg_length = sum(r.length for r in records) / n_docs or 1.0
         scores: dict[str, float] = {}
-        for term in set(terms):
+        for term, query_weight in Counter(terms).items():
             df = sum(1 for r in records if r.terms.get(term))
             if not df:
                 continue
@@ -119,7 +120,7 @@ class SearchEngine:
                 if not tf:
                     continue
                 norm = tf * (_K1 + 1) / (tf + _K1 * (1 - _B + _B * record.length / avg_length))
-                scores[record.path] = scores.get(record.path, 0.0) + idf * norm
+                scores[record.path] = scores.get(record.path, 0.0) + idf * norm * query_weight
         return scores
 
     # --------------------------------------------------------------- related
@@ -206,6 +207,7 @@ class SearchEngine:
         concepts: list[str],
         threshold: float,
         limit: int = 10,
+        note_types: set[str] | None = None,
     ) -> list[DuplicateCandidate]:
         """Possible duplicates of a note about to be created. Never deletes or merges."""
         self._index.refresh()
@@ -220,6 +222,8 @@ class SearchEngine:
 
         for record in self._index.records():
             if record.note_type in _NON_DUPLICATE_TYPES:
+                continue
+            if note_types is not None and record.note_type not in note_types:
                 continue
             for name in record.names:
                 key = fold(name)

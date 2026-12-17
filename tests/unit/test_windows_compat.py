@@ -10,7 +10,6 @@ import errno
 import io
 import logging
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -115,42 +114,60 @@ class FakeProcess:
         self.killed = True
 
 
-def test_windows_spawns_without_a_console_and_kills_the_whole_tree(
+async def test_windows_spawns_without_a_console_and_kills_the_whole_tree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(compat, "IS_WINDOWS", True)
     assert procs.spawn_options() == {"creationflags": compat.CREATE_NO_WINDOW}
-    calls: list[tuple[list[str], dict]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+    class FakeKiller:
+        returncode = 0
+
+        async def wait(self) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
+
+    async def fake_exec(*argv: str, **kwargs: object) -> FakeKiller:
         calls.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0)
+        return FakeKiller()
 
-    monkeypatch.setattr(procs.subprocess, "run", fake_run)
+    monkeypatch.setattr(procs.asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setenv("SYSTEMROOT", "C:\\Windows")
     process = FakeProcess()
-    procs._kill(process)  # type: ignore[arg-type]
+    await procs._kill(process)  # type: ignore[arg-type]
     argv, kwargs = calls[0]
     assert argv[0] == str(Path("C:\\Windows") / "System32" / "taskkill.exe")
-    assert argv[1:] == ["/PID", "4242", "/T", "/F"]
+    assert argv[1:] == ("/PID", "4242", "/T", "/F")
     assert kwargs["creationflags"] == compat.CREATE_NO_WINDOW
     assert process.killed is False
 
 
 @pytest.mark.parametrize("failure", ["missing", "nonzero"])
-def test_windows_kill_falls_back_to_kill_when_taskkill_fails(
+async def test_windows_kill_falls_back_to_kill_when_taskkill_fails(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     monkeypatch.setattr(compat, "IS_WINDOWS", True)
 
-    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+    class FakeKiller:
+        returncode = 128
+
+        async def wait(self) -> int:
+            return 128
+
+        def kill(self) -> None:
+            pass
+
+    async def fake_exec(*argv: str, **kwargs: object) -> FakeKiller:
         if failure == "missing":
             raise FileNotFoundError("taskkill")
-        return subprocess.CompletedProcess(argv, 128)
+        return FakeKiller()
 
-    monkeypatch.setattr(procs.subprocess, "run", fake_run)
+    monkeypatch.setattr(procs.asyncio, "create_subprocess_exec", fake_exec)
     process = FakeProcess()
-    procs._kill(process)  # type: ignore[arg-type]
+    await procs._kill(process)  # type: ignore[arg-type]
     assert process.killed is True
 
 

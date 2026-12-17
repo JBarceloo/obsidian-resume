@@ -7,6 +7,7 @@ symlinks that resolve outside the vault.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path, PurePosixPath
@@ -56,7 +57,7 @@ def safe_filename(title: str, *, max_length: int = 120) -> str:
         text = text.strip().strip(".").strip()
     while len(text.encode("utf-8")) > _MAX_NAME_BYTES:
         text = text[:-1].rstrip(" .")
-    if not text or text.lower() in _RESERVED:
+    if not text or text.split(".", 1)[0].strip().lower() in _RESERVED:
         text = f"Untitled {text}".strip()
     return text
 
@@ -106,7 +107,7 @@ class VaultPaths:
         # Resolve the deepest existing ancestor: symlinks anywhere on the way
         # must still land inside the vault.
         probe = absolute
-        while not probe.exists() and probe != self.root:
+        while not os.path.lexists(probe) and probe != self.root:
             probe = probe.parent
         real = probe.resolve()
         if real != self.root and self.root not in real.parents:
@@ -124,4 +125,6 @@ class VaultPaths:
         return absolute
 
     def relative(self, absolute: Path) -> str:
-        return absolute.resolve().relative_to(self.root).as_posix()
+        # Resolve the directory only: a note symlink keeps its own path (resolving it
+        # would map two vault paths onto one and collide stems in the index).
+        return (absolute.parent.resolve() / absolute.name).relative_to(self.root).as_posix()

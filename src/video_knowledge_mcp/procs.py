@@ -66,17 +66,20 @@ _SECRET_MARKERS = (
     "_PAT",
     "SESSION",
 )
+_SAFE_ENV_NAMES = frozenset({"DBUS_SESSION_BUS_ADDRESS"})
 _EXTRA_SECRET_NAMES: set[str] = set()
 
 
 def _is_secret_name(name: str) -> bool:
     upper = name.upper()
+    if upper in _SAFE_ENV_NAMES:
+        return False
     return any(marker in upper for marker in _SECRET_MARKERS)
 
 
 def register_secret_env(name: str) -> None:
     """Never pass this variable (e.g. a custom ``api_key_env``) to child processes."""
-    _EXTRA_SECRET_NAMES.add(name)
+    _EXTRA_SECRET_NAMES.add(name.upper())
 
 
 def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -84,7 +87,7 @@ def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not _is_secret_name(key) and key not in _EXTRA_SECRET_NAMES
+        if not _is_secret_name(key) and key.upper() not in _EXTRA_SECRET_NAMES
     }
     env.setdefault("LC_ALL", "C.UTF-8")
     if extra:
@@ -131,7 +134,7 @@ async def run_command(
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(input), timeout=timeout)
     except TimeoutError as exc:
-        _kill(process)
+        await _kill(process)
         with contextlib.suppress(Exception):
             await asyncio.wait_for(process.wait(), timeout=5)
         raise VideoKnowledgeError(
@@ -142,7 +145,9 @@ async def run_command(
             retryable=True,
         ) from exc
     except asyncio.CancelledError:
-        _kill(process)
+        with contextlib.suppress(Exception):
+            await _kill(process)
+            await asyncio.wait_for(process.wait(), timeout=5)
         raise
     return CommandResult(process.returncode or 0, stdout or b"", stderr or b"")
 
@@ -160,25 +165,39 @@ def spawn_options() -> dict[str, object]:
     return {"start_new_session": True}
 
 
-def _kill(process: asyncio.subprocess.Process) -> None:
+async def _kill(process: asyncio.subprocess.Process) -> None:
     """Kill the child and everything it started (yt-dlp runs ffmpeg, for example)."""
     if process.returncode is not None:
         return
     if compat.IS_WINDOWS:
         try:
-            done = subprocess.run(
-                [_taskkill(), "/PID", str(process.pid), "/T", "/F"],
-                capture_output=True,
-                timeout=10,
-                check=False,
+            killer = await asyncio.create_subprocess_exec(
+                _taskkill(),
+                "/PID",
+                str(process.pid),
+                "/T",
+                "/F",
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
                 creationflags=compat.CREATE_NO_WINDOW,
             )
-            if done.returncode == 0:
+            try:
+                await asyncio.wait_for(killer.wait(), timeout=10)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError, OSError):
+                    killer.kill()
+            if killer.returncode == 0:
                 return
         except (OSError, subprocess.SubprocessError):
             pass
         with contextlib.suppress(ProcessLookupError, OSError):
             process.kill()
         return
-    with contextlib.suppress(ProcessLookupError, PermissionError):
+    try:
         os.killpg(process.pid, 9)
+    except ProcessLookupError:
+        return
+    except (PermissionError, OSError):
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.kill()

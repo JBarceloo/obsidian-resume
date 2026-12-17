@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
-from urllib.parse import parse_qsl, urlencode, urlunsplit
+from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 import httpx2
 
@@ -34,6 +34,20 @@ def _is_tracking(name: str) -> bool:
     return lowered.startswith("utm_") or lowered in _TRACKING_PARAMS
 
 
+def _strip_tracking_raw(query: str) -> str:
+    """Drop tracking parameters without decoding/re-encoding surviving query segments."""
+    if not query:
+        return ""
+    kept: list[str] = []
+    for segment in query.split("&"):
+        if not segment:
+            continue
+        name = unquote_plus(segment.partition("=")[0])
+        if not _is_tracking(name):
+            kept.append(segment)
+    return "&".join(kept)
+
+
 def _normalize(raw_url: str) -> tuple[str, str]:
     """Validate with the shared URL rules; return (normalized URL, host)."""
     parts, host = validate_public_url(raw_url, _WEB_RECOVERY)
@@ -50,10 +64,8 @@ def _normalize(raw_url: str) -> tuple[str, str]:
         ) from exc
     if ascii_host != host:
         parts, host = validate_public_url(parts._replace(netloc=ascii_host).geturl(), _WEB_RECOVERY)
-    pairs = [
-        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _is_tracking(k)
-    ]
-    url = urlunsplit((parts.scheme.lower(), host, parts.path or "/", urlencode(pairs), ""))
+    query = _strip_tracking_raw(parts.query)
+    url = urlunsplit((parts.scheme.lower(), host, parts.path or "/", query, ""))
     return url, host
 
 
@@ -77,4 +89,12 @@ def normalize_hop_url(raw_url: str) -> str:
 
 def page_id_for(url: str) -> str:
     """Stable identifier of a normalized URL: first 16 hex chars of its sha256."""
+    parts = urlsplit(url)
+    if parts.query:
+        pairs = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if not _is_tracking(k)
+        ]
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), ""))
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]

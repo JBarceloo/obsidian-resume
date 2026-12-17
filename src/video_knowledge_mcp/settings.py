@@ -334,6 +334,7 @@ def resolve_config_path(explicit: str | os.PathLike[str] | None = None) -> Path:
 
 
 def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings:
+    explicit = bool(config_path) or bool(os.environ.get("VIDEO_KNOWLEDGE_CONFIG"))
     path = resolve_config_path(config_path)
     data: dict[str, object] = {}
     if path.is_file():
@@ -346,6 +347,13 @@ def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings
                 recovery="Fix the TOML syntax (see config.example.toml).",
                 stage=Stage.CONFIGURATION,
             ) from exc
+    elif explicit:
+        raise VideoKnowledgeError(
+            ErrorCode.VALIDATION_ERROR,
+            f"Configuration file not found: {path}",
+            recovery="Check --config or VIDEO_KNOWLEDGE_CONFIG and point it to an existing file.",
+            stage=Stage.CONFIGURATION,
+        )
     try:
         settings = Settings.model_validate(data)
     except ValueError as exc:
@@ -360,11 +368,19 @@ def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings
         os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or (default_config_dir() / ".env")
     ).expanduser()
     if env_file.is_file():
-        settings._secrets = parse_dotenv(env_file.read_text(encoding="utf-8"))
+        try:
+            settings._secrets = parse_dotenv(env_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            raise VideoKnowledgeError(
+                ErrorCode.VALIDATION_ERROR,
+                f"Could not read env file {env_file}: {exc}",
+                recovery="Check permissions and UTF-8 encoding of your .env file.",
+                stage=Stage.CONFIGURATION,
+            ) from exc
 
-    vault_override = os.environ.get("VIDEO_KNOWLEDGE_VAULT_PATH") or settings._secrets.get(
-        "VIDEO_KNOWLEDGE_VAULT_PATH"
-    )
+    vault_override = (os.environ.get("VIDEO_KNOWLEDGE_VAULT_PATH") or "").strip() or (
+        settings._secrets.get("VIDEO_KNOWLEDGE_VAULT_PATH") or ""
+    ).strip()
     if vault_override:
         settings.vault.path = Path(os.path.expandvars(vault_override)).expanduser()
     level_override = os.environ.get("VIDEO_KNOWLEDGE_LOG_LEVEL")

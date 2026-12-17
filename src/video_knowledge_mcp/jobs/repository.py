@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from ..errors import ErrorCode
 from ..models import JobStatus, TranscriptResult, TranscriptSegment
 
 _SCHEMA = """
@@ -101,8 +102,9 @@ class Repository:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        # busy_timeout first: switching to WAL needs a lock that other processes may hold.
         self._conn.execute("PRAGMA busy_timeout=5000")
+        self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_SCHEMA)
         path.chmod(0o600)
@@ -156,10 +158,24 @@ class Repository:
     def jobs_for_source(self, platform: str, video_id: str) -> list[JobRecord]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM jobs WHERE platform = ? AND video_id = ? ORDER BY created_at DESC",
+                "SELECT * FROM jobs WHERE platform = ? AND video_id = ? "
+                "ORDER BY created_at DESC, rowid DESC",
                 (platform, video_id),
             ).fetchall()
         return [self._job(row) for row in rows]
+
+    def active_job_ids(self) -> set[str]:
+        """IDs of jobs that are still in flight (including in sibling processes)."""
+        active = tuple(
+            s.value for s in JobStatus if not (s.is_terminal or s.has_transcript)
+        )
+        placeholders = ",".join("?" for _ in active)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT job_id FROM jobs WHERE status IN ({placeholders})",  # noqa: S608
+                active,
+            ).fetchall()
+        return {row["job_id"] for row in rows}
 
     def mark_interrupted(self) -> list[str]:
         """Fail jobs left running by a previous process (they cannot resume)."""
@@ -170,7 +186,7 @@ class Repository:
         ]
         error = json.dumps(
             {
-                "code": "interrupted",
+                "code": ErrorCode.INTERRUPTED.value,
                 "message": "The MCP server stopped while this job was running.",
                 "stage": "internal",
                 "retryable": True,

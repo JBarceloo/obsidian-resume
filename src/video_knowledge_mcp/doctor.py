@@ -11,7 +11,7 @@ from typing import Literal
 
 from . import compat
 from .errors import Stage, VideoKnowledgeError
-from .procs import run_command, which
+from .procs import child_env, run_command, which
 from .settings import Settings, default_config_dir
 
 Level = Literal["ok", "warn", "fail"]
@@ -24,12 +24,21 @@ class Check:
     detail: str
 
 
-async def _version(binary: str, *args: str) -> str | None:
+async def _version(
+    binary: str,
+    *args: str,
+    env: dict[str, str] | None = None,
+    ok_codes: tuple[int, ...] = (0,),
+) -> str | None:
     if which(binary) is None:
         return None
     try:
-        result = await run_command([binary, *args], timeout=20, stage=Stage.CONFIGURATION)
+        result = await run_command(
+            [binary, *args], timeout=20, stage=Stage.CONFIGURATION, env=env
+        )
     except VideoKnowledgeError:
+        return None
+    if result.returncode not in ok_codes:
         return None
     text = (result.stdout_text or result.stderr_text).strip().splitlines()
     return text[0][:120] if text else "unknown version"
@@ -85,7 +94,13 @@ async def collect_checks(settings: Settings) -> list[Check]:
     if not web.enabled:
         add(Check("defuddle", "ok", "web articles are disabled ([web] enabled = false)"))
     else:
-        version = await _version(web.defuddle_binary, "--version")
+        defuddle_env = child_env()
+        node = which(web.node_binary)
+        if node:
+            defuddle_env["PATH"] = (
+                str(Path(node).parent) + os.pathsep + defuddle_env.get("PATH", "")
+            )
+        version = await _version(web.defuddle_binary, "--version", env=defuddle_env)
         if version:
             add(Check("defuddle", "ok", f"{which(web.defuddle_binary)} ({version})"))
         else:
@@ -97,7 +112,7 @@ async def collect_checks(settings: Settings) -> list[Check]:
                     "or set [web] defuddle_binary",
                 )
             )
-        pdf_version = await _version(web.pdftotext_binary, "-v")
+        pdf_version = await _version(web.pdftotext_binary, "-v", ok_codes=(0, 99))
         if pdf_version:
             add(Check("pdftotext", "ok", f"{which(web.pdftotext_binary)} ({pdf_version})"))
         else:
@@ -124,7 +139,9 @@ async def collect_checks(settings: Settings) -> list[Check]:
         detail = str(directory) + (" (inside the vault!)" if inside_vault else "")
         add(Check(label, level, detail))
 
-    env_file = Path(os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or default_config_dir() / ".env")
+    env_file = Path(
+        os.environ.get("VIDEO_KNOWLEDGE_ENV_FILE") or default_config_dir() / ".env"
+    ).expanduser()
     if env_file.is_file():
         # POSIX permission bits mean nothing on Windows (access is set by ACLs).
         mode = env_file.stat().st_mode

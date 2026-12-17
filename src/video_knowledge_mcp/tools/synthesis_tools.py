@@ -6,9 +6,9 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from ..knowledge.synthesis import SynthesisDraft
-from .common import container, tool_errors
-from .knowledge_tools import NOTE_NOTICE, PathArg, ShortText
+from ..knowledge.synthesis import MIN_CONTENT_CHARS, MIN_SOURCES, SynthesisDraft
+from .common import NOTE_NOTICE, container, require_text, tool_errors
+from .knowledge_tools import PathArg, ShortText
 
 
 class TopicNoteHit(BaseModel):
@@ -83,15 +83,20 @@ def register(mcp: MCPServer) -> None:
         content: Annotated[
             str,
             Field(
-                min_length=50,
+                min_length=MIN_CONTENT_CHARS,
                 max_length=60_000,
                 description="Body in Spanish without frontmatter or H1: what the notes agree "
-                "on, where they differ, open questions. Only information from the sources.",
+                "on, where they differ, open questions. Only information from the sources. "
+                f"At least {MIN_CONTENT_CHARS} characters.",
             ),
         ],
         source_paths: Annotated[
             list[PathArg],
-            Field(min_length=1, max_length=50, description="Existing notes the synthesis uses."),
+            Field(
+                min_length=MIN_SOURCES,
+                max_length=50,
+                description=f"Existing notes the synthesis uses (at least {MIN_SOURCES}).",
+            ),
         ],
         draft_model: Annotated[str, Field(min_length=1, max_length=100)],
         ctx: Context,
@@ -103,6 +108,9 @@ def register(mcp: MCPServer) -> None:
             bool, Field(description="Replace an existing synthesis with the same title.")
         ] = False,
     ) -> SynthesisResult:
+        title = require_text(title, "title", 2)
+        require_text(content, "content", MIN_CONTENT_CHARS)
+        draft_model = require_text(draft_model, "draft_model", 1)
         app = container(ctx)
         outcome = await app.synthesis.save(
             SynthesisDraft(

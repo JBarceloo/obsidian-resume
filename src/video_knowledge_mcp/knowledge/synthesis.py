@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from ..errors import ErrorCode, Stage, VideoKnowledgeError, input_error
@@ -16,15 +17,15 @@ from ..models import SOURCE_NOTE_TYPES
 from ..settings import Settings
 from ..vault import frontmatter
 from ..vault.filesystem import FilesystemVault
-from ..vault.markdown import extract_wikilinks, remove_section
+from ..vault.markdown import extract_wikilinks, remove_section, wikilink
 from ..vault.paths import safe_filename
-from .index import NoteRecord, VaultIndex
+from .index import NoteRecord, VaultIndex, fold
 from .search import SearchEngine
 from .topics import TOPIC_TYPE, TopicService
 
 SYNTHESIS_TYPE = "synthesis"
-_MIN_CONTENT_CHARS = 300
-_MIN_SOURCES = 2
+MIN_CONTENT_CHARS = 300
+MIN_SOURCES = 2
 _SUMMARY_CHARS = 300
 
 
@@ -134,9 +135,10 @@ class SynthesisService:
                 )
 
         resolution = await self._topics.resolve(draft.topics, create=True)
+        topic_values = _disambiguate_topic_links(resolution.values, resolution.created, path)
         today = date.today()
         created_at = existing.properties.get("created_at", today) if existing else today
-        content = self._render(title, body, draft, sources, resolution.values, created_at, today)
+        content = self._render(title, body, draft, sources, topic_values, created_at, today)
         if existing is None:
             written = await self._vault.create_note(path, content)
             status: Literal["created", "updated"] = "created"
@@ -149,7 +151,7 @@ class SynthesisService:
             path=written,
             link=self._index.link_for(written),
             sources=sources,
-            topics=resolution.values,
+            topics=topic_values,
             created_topics=resolution.created,
             warnings=resolution.warnings + self._link_warnings(body, sources),
         )
@@ -187,9 +189,9 @@ class SynthesisService:
         if problems:
             raise input_error("; ".join(problems), recovery="Use exact vault-relative paths.")
         paths = list(dict.fromkeys(paths))
-        if len(paths) < _MIN_SOURCES:
+        if len(paths) < MIN_SOURCES:
             raise input_error(
-                f"A synthesis needs at least {_MIN_SOURCES} different source notes.",
+                f"A synthesis needs at least {MIN_SOURCES} different source notes.",
                 recovery="Combine several notes; for one note, answer the user directly.",
             )
         return paths
@@ -234,9 +236,9 @@ def _clean_content(content: str) -> str:
     if lines and lines[0].startswith("# "):
         text = "\n".join(lines[1:]).strip()
     text = remove_section(text, "Fuentes").strip()
-    if len(text) < _MIN_CONTENT_CHARS:
+    if len(text) < MIN_CONTENT_CHARS:
         raise input_error(
-            f"The synthesis has {len(text)} characters; at least {_MIN_CONTENT_CHARS} are needed.",
+            f"The synthesis has {len(text)} characters; at least {MIN_CONTENT_CHARS} are needed.",
             recovery="Write the synthesis from the source notes: agreements, disagreements and "
             "open questions.",
         )
@@ -273,6 +275,25 @@ def _first_paragraph(body: str) -> str | None:
             flat = flat[: _SUMMARY_CHARS - 1].rsplit(" ", 1)[0] + "…"
         return flat
     return None
+
+
+def _disambiguate_topic_links(
+    values: list[str], created_hubs: list[str], note_path: str
+) -> list[str]:
+    """Use full-path wikilinks when a newly created topic hub shares the note's stem."""
+    note_stem = fold(PurePosixPath(note_path).stem)
+    hub_by_stem = {fold(PurePosixPath(p).stem): p for p in created_hubs}
+    if note_stem not in hub_by_stem:
+        return values
+    hub_link = wikilink(hub_by_stem[note_stem])
+    out: list[str] = []
+    for value in values:
+        targets = extract_wikilinks(value)
+        if targets and "/" not in targets[0] and fold(targets[0]) == note_stem:
+            out.append(hub_link)
+        else:
+            out.append(value)
+    return out
 
 
 def _link_target(value: str) -> str:

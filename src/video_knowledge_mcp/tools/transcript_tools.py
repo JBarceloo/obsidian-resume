@@ -67,13 +67,13 @@ def _next_step(record: JobRecord) -> str:
         return "The article was already saved; report its paths."
     if record.status.has_transcript and record.platform == WEB_PLATFORM:
         return (
-            "Pick the writer from writing_profile.recommended_tier, then read the page text "
-            "with get_transcript(job_id), write the article and save it with save_article."
+            "Pick the writer from writing_profile.recommended_tier, then call "
+            "prepare_article(job_id), write the article and save it with save_article."
         )
     if record.status.has_transcript:
         return (
-            "Pick the writer from writing_profile.recommended_tier, then read the transcript "
-            "with get_transcript(job_id) and write the article."
+            "Pick the writer from writing_profile.recommended_tier, then call "
+            "prepare_article(job_id) and write the article."
         )
     return "Still running: call get_job_status(job_id, wait_seconds=25) again."
 
@@ -114,14 +114,6 @@ def _status_result(record: JobRecord, *, reused: bool = False) -> JobStatusResul
         reused=reused,
         next_step=_next_step(record),
     )
-
-
-class TranscriptBlockOut(BaseModel):
-    index: int
-    timestamp: str
-    start_seconds: float
-    speaker: str | None = None
-    text: str
 
 
 class TranscriptPage(BaseModel):
@@ -196,15 +188,41 @@ class _TextBlock:
         return self.text
 
 
+def _split_oversized(blocks: list[Any], budget: int) -> list[Any]:
+    """Break any single block larger than ``budget`` so one block cannot blow past the limit."""
+    max_len = max(1, budget - 16)
+    out: list[Any] = []
+    for block in blocks:
+        rendered = block.render()
+        if len(rendered) <= max_len:
+            out.append(block)
+            continue
+        start = 0
+        while start < len(rendered):
+            end = min(len(rendered), start + max_len)
+            if end < len(rendered):
+                cut = rendered.rfind("\n", start, end)
+                if cut <= start:
+                    cut = rendered.rfind(" ", start, end)
+                if cut > start:
+                    end = cut
+            piece = rendered[start:end].strip()
+            if piece:
+                out.append(_TextBlock(piece))
+            start = end
+    return out
+
+
 def _page(
     record: JobRecord, result: Any, offset: int, limit: int | None, budget: int
 ) -> TranscriptPage:
     if record.platform == WEB_PLATFORM:
-        blocks: list[Any] = [_TextBlock(segment.text) for segment in result.segments]
+        raw_blocks: list[Any] = [_TextBlock(segment.text) for segment in result.segments]
     else:
-        blocks = build_blocks(result.segments)
+        raw_blocks = build_blocks(result.segments)
+    blocks = _split_oversized(raw_blocks, budget)
     total_chars = sum(len(b.text) for b in blocks)
-    if offset < 0 or (blocks and offset >= len(blocks)):
+    if offset < 0 or (offset > 0 and offset >= len(blocks)):
         raise input_error(f"offset must be between 0 and {max(len(blocks) - 1, 0)}.")
     selected = []
     used = 0

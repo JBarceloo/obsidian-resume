@@ -27,8 +27,25 @@ from .web.service import WebPageService
 logger = logging.getLogger(__name__)
 
 
+def _validate_storage_outside_vault(settings: Settings) -> None:
+    vault = settings.vault.path
+    if not vault:
+        return
+    vault_real = vault.resolve()
+    for path in (settings.storage.temp_dir, settings.storage.state_db.parent):
+        path_real = path.resolve()
+        if path_real == vault_real or vault_real in path_real.parents:
+            raise VideoKnowledgeError(
+                ErrorCode.VAULT_NOT_CONFIGURED,
+                f"{path} is inside the vault; state and temporary audio must stay outside.",
+                recovery="Move [storage].state_db and [storage].temp_dir outside the vault.",
+                stage=Stage.CONFIGURATION,
+            )
+
+
 class AppContainer:
     def __init__(self, settings: Settings, registry: ProviderRegistry | None = None) -> None:
+        _validate_storage_outside_vault(settings)
         self.settings = settings
         self.extractor = YtDlpExtractor(settings)
         self.media = MediaProcessor(settings)
@@ -98,17 +115,7 @@ class AppContainer:
             return None
 
     async def startup(self) -> None:
-        vault = self.settings.vault.path
-        for path in (self.settings.storage.temp_dir, self.settings.storage.state_db.parent):
-            if vault and (
-                path.resolve() == vault.resolve() or vault.resolve() in path.resolve().parents
-            ):
-                raise VideoKnowledgeError(
-                    ErrorCode.VAULT_NOT_CONFIGURED,
-                    f"{path} is inside the vault; state and temporary audio must stay outside.",
-                    recovery="Move [storage].state_db and [storage].temp_dir outside the vault.",
-                    stage=Stage.CONFIGURATION,
-                )
+        _validate_storage_outside_vault(self.settings)
         self.settings.storage.temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.jobs.startup()
 

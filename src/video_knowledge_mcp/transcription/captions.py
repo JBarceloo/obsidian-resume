@@ -54,7 +54,9 @@ class CaptionsProvider:
         )
         fmt = path.suffix.lstrip(".")
         try:
-            segments = parse_caption_file(path.read_text(encoding="utf-8", errors="replace"), fmt)
+            segments = parse_caption_file(
+                path.read_text(encoding="utf-8-sig", errors="replace"), fmt
+            )
         except (ValueError, KeyError) as exc:
             raise VideoKnowledgeError(
                 ErrorCode.TRANSCRIPTION_FAILED,

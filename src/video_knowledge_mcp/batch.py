@@ -7,15 +7,19 @@ reported and not started again. One failing URL never stops the others.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from .errors import VideoKnowledgeError
+from .errors import ErrorCode, VideoKnowledgeError
 from .jobs.repository import JobRecord
 from .video.url_parser import parse_video_url
+from .web.url import normalize_web_url, page_id_for
 
 if TYPE_CHECKING:
     from .container import AppContainer
+
+logger = logging.getLogger(__name__)
 
 MAX_BATCH_URLS = 10
 
@@ -50,7 +54,15 @@ async def start_batch(
     app: AppContainer, urls: list[str], *, strategy: str | None = None
 ) -> BatchOutcome:
     outcome = BatchOutcome()
-    for url in dict.fromkeys(u.strip() for u in urls if u.strip()):
+    seen_keys: set[str] = set()
+    for raw in urls:
+        url = raw.strip().strip("<>")
+        if not url:
+            continue
+        dedupe_key = _dedupe_key(app, url)
+        if dedupe_key in seen_keys:
+            continue
+        seen_keys.add(dedupe_key)
         kind = _kind(app, url)
         try:
             outcome.items.append(await _start_one(app, url, kind, strategy))
@@ -67,27 +79,59 @@ async def start_batch(
                     },
                 )
             )
+        except Exception:
+            logger.exception("unexpected error in start_batch for %s", url)
+            outcome.items.append(
+                BatchItem(
+                    url=url,
+                    kind=kind,
+                    status="error",
+                    error={
+                        "code": ErrorCode.INTERNAL_ERROR.value,
+                        "message": "Unexpected internal error; see the server log.",
+                        "recovery": None,
+                    },
+                )
+            )
     return outcome
 
 
-def _kind(app: AppContainer, url: str) -> Kind:
+def _dedupe_key(app: AppContainer, url: str) -> str:
     try:
         ref = parse_video_url(url, app.allowed_domains)
+        return f"video:{ref.platform}:{ref.video_id}"
     except VideoKnowledgeError:
-        return "web" if url.lower().startswith(("http://", "https://")) else "unknown"
+        pass
+    try:
+        return "web:" + normalize_web_url(url, app.allowed_domains)
+    except VideoKnowledgeError:
+        return "raw:" + url
+
+
+def _kind(app: AppContainer, url: str) -> Kind:
+    cleaned = url.strip().strip("<>")
+    try:
+        ref = parse_video_url(cleaned, app.allowed_domains)
+    except VideoKnowledgeError:
+        return "web" if cleaned.lower().startswith(("http://", "https://")) else "unknown"
     return "video" if ref else "unknown"
 
 
 async def _start_one(app: AppContainer, url: str, kind: Kind, strategy: str | None) -> BatchItem:
     if kind == "video":
         ref = parse_video_url(url, app.allowed_domains)
-        if ref.platform == "x":
-            article = await _try_x_article(app, url)
-            if article is not None:
-                return article
         existing = await app.find_existing_article(ref.platform, ref.video_id)
         if existing:
             return BatchItem(url, "video", "existing", existing_article=existing)
+        if ref.platform == "x":
+            existing_x_article = await app.find_existing_article(
+                "web", page_id_for(ref.canonical_url)
+            )
+            if existing_x_article:
+                return BatchItem(url, "web", "existing", existing_article=existing_x_article)
+            article = await _try_x_article(app, url)
+            if article is not None:
+                return article
         record, _ = await app.jobs.start(url, strategy=strategy)
         return _item(app, url, "video", record)
     record, _ = await app.web.extract(url)

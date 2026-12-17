@@ -15,6 +15,7 @@ import errno
 import hashlib
 import os
 import tempfile
+import unicodedata
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -152,7 +153,9 @@ class FilesystemVault:
                 recovery="Use search_vault to find the exact path.",
                 stage=Stage.KNOWLEDGE,
             )
-        text = absolute.read_text(encoding="utf-8", errors="replace")
+        # Decode the raw bytes: universal-newline reads would turn CRLF into LF and
+        # make every later CRLF-preserving edit (and its hash) disagree with the disk.
+        text = absolute.read_bytes().decode("utf-8", errors="replace")
         try:
             properties, body, _ = frontmatter.split(text)
             valid = True
@@ -181,15 +184,26 @@ class FilesystemVault:
                 if not name.endswith(".md"):
                     continue
                 full = Path(dirpath) / name
-                if full.is_symlink() and root not in full.resolve().parents:
-                    continue
                 rel = full.relative_to(root).as_posix()
+                if full.is_symlink() and not self._safe_symlink(full):
+                    continue
                 yield rel
+
+    def _safe_symlink(self, link: Path) -> bool:
+        """A note symlink is listed only if it resolves to a file inside the vault."""
+        try:
+            target = link.resolve()
+            if not target.is_file() or self.root not in target.parents:
+                return False
+            return not self.paths.is_excluded(target.relative_to(self.root).as_posix())
+        except (OSError, RuntimeError, ValueError):  # ELOOP, permissions, odd paths
+            return False
 
     # ----------------------------------------------------------------- write
     @contextlib.asynccontextmanager
     async def lock(self, rel: str) -> AsyncIterator[None]:
-        key = self.paths.normalize(rel).as_posix()
+        # Folded so that case-variants of one path serialize on case-insensitive volumes.
+        key = unicodedata.normalize("NFC", self.paths.normalize(rel).as_posix()).casefold()
         local = self._locks.setdefault(key, asyncio.Lock())
         async with local:
             lock_path = self._lock_dir / (hashlib.sha1(key.encode()).hexdigest() + ".lock")  # noqa: S324
@@ -268,7 +282,16 @@ class FilesystemVault:
                 raise VideoKnowledgeError(
                     ErrorCode.NOTE_NOT_FOUND, f"Note not found: {rel}", stage=Stage.WRITING
                 )
-            current = absolute.read_text(encoding="utf-8", errors="replace")
+            raw = absolute.read_bytes()
+            try:
+                current = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise VideoKnowledgeError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"{rel} is not valid UTF-8; refusing to rewrite it (that would corrupt it).",
+                    recovery="Re-save the note as UTF-8 in Obsidian, then retry.",
+                    stage=Stage.WRITING,
+                ) from exc
             if sha256_text(current) != expected_sha256:
                 raise VideoKnowledgeError(
                     ErrorCode.CONFLICT,
@@ -293,6 +316,6 @@ class FilesystemVault:
         absolute = self.paths.resolve(rel, for_write=True)
         async with self.lock(rel):
             if absolute.is_file():
-                current = absolute.read_text(encoding="utf-8", errors="replace")
+                current = absolute.read_bytes().decode("utf-8", errors="replace")
                 if sha256_text(current) == expected_sha256:
                     absolute.unlink()
